@@ -3,11 +3,32 @@
 > **这是最重要的文件。** 切换对话 / 重启会话后,agent 必须读完本文件才知道"上次停在哪、现在该做什么"。
 
 **最后更新**: 2026-05-24
-**当前阶段**: **P1 MVP 收官 🎉** — 五层 Pipeline + CLI 端到端跑通
+**当前阶段**: **P2 启动** — tts-multi-provider feature design 完成,等 developer 实现
 
 ---
 
 ## 现在在做什么
+
+✅ **P1 MVP 已收官**(150/150 测试通过,五层 Pipeline 端到端跑通)。
+🏗️ **P2 第一个 feature 进入 design 阶段**: `specs/tts-multi-provider/`
+- ✅ requirements.md(19 条 EARS,Approved)
+- ✅ design.md(本次产出,Draft,~400 行,等 review)
+- ✅ ADR 0007 TTS 多 provider 抽象层(Accepted)
+- ⏳ tasks.md(下一步,由 PM 拆 task)
+- ⏳ 实现(等 developer)
+
+### tts-multi-provider 关键决策(已在 design.md / ADR 0007)
+- **架构**:与 `core/llm.py` 同构 — `PROVIDERS` 表 + 数据类 + Provider 类(Protocol)
+- **默认 provider**: `cosyvoice`(SiliconFlow CosyVoice 2-0.5B,MOS 5.53),无 key 静默 fallback `edge`
+- **CosyVoice voice 默认**: `FunAudioLLM/CosyVoice2-0.5B:alex`(沉稳男声,8 个预置音色都支持中文合成)
+- **字符上限**: SiliconFlow 端点 1-128,000 字符,**无需二次分块**(ScriptSection 100-300 字远低于上限)
+- **response_format**: mp3(与 P1 链路零改造)
+- **Retry**: tenacity 在顶层 synthesize 循环,每段 3 次(1s→4s→16s),与 LLM 同构
+- **新文件**: `core/tts_providers/{__init__,base,edge,cosyvoice}.py`,SDK 复用 `openai>=1.50`(0 新依赖)
+
+---
+
+### P1 完成清单(历史)
 
 ✅ **P1 MVP 已全部完成 🎉**。五层 Pipeline 全部实现,CLI 端到端真实跑通。
 

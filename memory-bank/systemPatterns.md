@@ -38,8 +38,12 @@
                            ▼
 ┌─────────────────────────────────────────────────────────────┐
 │  Layer 5: TTS Engine(音频合成)                            │
-│  Edge-TTS(zh-CN-YunyangNeural)→ MP3 [+ SRT 字幕]          │
-│  实现: core/tts_engine.py                                   │
+│  多 provider 抽象层(P2,ADR 0007):                        │
+│    - cosyvoice(默认):SiliconFlow CosyVoice 2-0.5B + openai SDK│
+│    - edge(永久 fallback):Edge-TTS(zh-CN-YunyangNeural)  │
+│  顶层 synthesize() 解析 provider + 解析 voice + 拼接 MP3    │
+│  Provider 实现:core/tts_providers/{edge,cosyvoice}.py     │
+│  实现: core/tts_engine.py + core/tts_providers/             │
 └─────────────────────────────────────────────────────────────┘
 ```
 
@@ -49,6 +53,7 @@
 2. **不允许跨层调用**: Parser 不能直接调 TTS
 3. **每层标准化 I/O**: 用 dataclass 或 TypedDict 定义,**不要传 dict**
 4. **LLM 调用统一走 `core/llm.py`**: 业务代码不直接 import openai/anthropic SDK
+5. **TTS 调用统一走 `core/tts_engine.synthesize()`**(P2,ADR 0007): 业务代码不直接 import edge_tts / openai(给 TTS 用),provider 扩展只改 `core/tts_providers/`
 
 ## 五种 SKILL 设计
 

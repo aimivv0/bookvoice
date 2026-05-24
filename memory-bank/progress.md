@@ -12,7 +12,8 @@
 |---|---|---|
 | **P0-5** 接入 aitk 框架 | ✅ 完成 |  |
 | **P1** MVP 开发 | ✅ **完成** | 五层 Pipeline + CLI 端到端跑通,150/150 测试通过 |
-| **P2** 完整版 | ⏳ | 五种 SKILL + Web UI + EPUB + TTS 升级 |
+| **P2-1** TTS 多 provider 抽象层 | 🏗️ **design 完成** | requirements ✅ / design ✅ / ADR 0007 ✅ / tasks ⏳ / 实现 ⏳ |
+| **P2** 完整版(其他) | ⏳ | 五种 SKILL 调优 + Web UI + EPUB + Prompt 字数强化 |
 | **P3** 增强部署 | ⏳ | Docker + SRT 字幕 + 优化 |
 
 ## 已完成 ✅
