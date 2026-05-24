@@ -18,6 +18,17 @@
 
 ## 已完成 ✅
 
+### web-dashboard PRD 完成(2026-05-24)— Phase 1 MVP requirements 起草
+
+- ✅ `specs/web-dashboard/requirements.md`(Status=Draft):
+  - 3 个用户故事(非技术用户 / Provider 横向对比 / 进阶 LLM 调参)
+  - **22 条 EARS** 分 7 组(A 启动 / B 上传 / C 配置面板 / D 运行进度 / E 结果 / F 错误 / G CLI 共存)
+  - **Phase 拆分**:Phase 1 单次工作流 / Phase 2 偏好持久化 / Phase 3 历史 + 仪表盘 + 队列
+  - 11 条边界(明确不做偏好持久化 / 历史 / 多任务 / 云端 / 改 CLI 等)
+  - 7 个开放问题留给 architect(Gradio progress 集成 / 是否抽 `core/pipeline.py` / API key 注入方式 / TTS voice 候选 / 等)
+  - 交付物清单(Phase 1):`web.py` + 可能的 `core/pipeline.py` + `requirements.txt` 加 gradio + tests + ADR
+- ⏸️ **下一步**:`architect` 出 `design.md`(等用户确认 PRD 后)
+
 ### tts-multi-provider 完成(2026-05-24)— P2-TTS-1 代码闭环 🎉
 
 10 个 commit(`83e5da2` spec/ADR + 9 个 code commit),五层 Pipeline 的 Layer 5 升级为多 provider 抽象。

@@ -9,6 +9,15 @@
 
 ## 现在在做什么
 
+🟡 **进行中:`web-dashboard` feature Phase 1 MVP**(Gradio Web UI)。**PRD 已完成,等待 architect 设计**。
+
+- `specs/web-dashboard/requirements.md` Status=Draft,22 条 EARS / 3 个用户故事 / 11 条边界 / 7 个开放问题
+- **Phase 拆分**:Phase 1(本 feature,2-3 天)只覆盖单次工作流;Phase 2(偏好持久化 + API key 安全存储)与 Phase 3(历史 / 仪表盘 / 队列)作为后续独立 feature
+- 用户已拍板:Gradio + 全能 Dashboard(分 phase)+ 不取代 CLI(共享 core/)+ 重点是 provider 切换体验
+- 下一步:`architect` 出 `design.md` 解决 7 个开放问题(progress 集成 / 是否抽 `core/pipeline.py` / API key 注入方式 / TTS voice 候选列表 / 等)
+
+---
+
 ✅ **tts-multi-provider feature 代码部分全部完成**(T1-T9,10 个 commit)。`python cli.py -i book.txt -o out.mp3 --tts-provider cosyvoice` 已可跑(需要 SILICONFLOW_API_KEY)。
 ⏸️ **T10 真实试听等待中** — 用户尝试注册 SiliconFlow 遇到邮箱问题(.xyz / Gmail 不行),建议改手机号 / QQ / 163 邮箱或微信扫码登录。**用户拿到 key 后回来再跑** `python cli.py -i tests/fixtures/demo_book.txt -o output/cosyvoice_smoke.mp3 --tts-provider cosyvoice --duration 15` 听一耳朵。
 
