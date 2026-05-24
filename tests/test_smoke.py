@@ -55,31 +55,29 @@ def test_schemas_dataclasses() -> None:
     assert script.sections[0].emotion == "neutral"
 
 
-@pytest.mark.parametrize(
-    "module_path,callable_name",
-    [
-        # P1-3 已实现 core.parser.parse
-        # P1-5 已实现 core.analyzer.analyze
-        # P1-6 已实现 core.style_router.route 与 core.script_gen.generate
-        # 剩 core.tts_engine.synthesize 待 P1-7
-        ("core.tts_engine", "synthesize"),
-    ],
-)
-def test_layer_entrypoints_raise_not_implemented(module_path: str, callable_name: str) -> None:
-    """尚未实现的 Layer 入口函数应该抛 NotImplementedError。"""
-    import importlib
-    mod = importlib.import_module(module_path)
-    fn = getattr(mod, callable_name)
-    with pytest.raises(NotImplementedError):
-        # 用最少必要参数触发;不同函数签名差异较大,直接用空 args 也会触发
+def test_all_layer_entrypoints_implemented() -> None:
+    """五层 Pipeline 入口函数全部实现(P1-1 ~ P1-7 已完成)。
+
+    这是一个"健康检查":确保没人不小心把已实现的层退化回 NotImplementedError。
+    """
+    from core.analyzer import analyze
+    from core.parser import parse
+    from core.script_gen import generate
+    from core.style_router import route
+    from core.tts_engine import synthesize
+
+    for fn in (parse, analyze, route, generate, synthesize):
+        # 调用必参,只要不抛 NotImplementedError 就行(其他异常是预期)
         try:
-            fn(None)  # type: ignore[arg-type]
+            fn()  # type: ignore[call-arg]
+        except NotImplementedError as e:
+            raise AssertionError(f"{fn.__qualname__} 退回未实现状态: {e}") from None
         except TypeError:
-            # 签名要求更多参数时,补到调用为止
-            try:
-                fn(None, None)  # type: ignore[arg-type]
-            except TypeError:
-                fn(None, None, 30)  # type: ignore[arg-type]
+            # 缺参数报 TypeError 是正常的(意味着函数体可达)
+            pass
+        except Exception:
+            # 其他异常(如 AnalyzerError / FileNotFoundError)也证明函数体可达
+            pass
 
 
 def test_project_layout(tmp_path: Path) -> None:

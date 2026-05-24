@@ -182,7 +182,32 @@
 **未验证**:**真实中转站调用未跑过**(用户尚未填 `.env`)。但 mock 覆盖了 openai SDK 调用协议、消息格式、响应解析、配置错误、重试全部关键路径。
 
 
-### LLM 链路首次真跑通 + Windows 代理坑修复(2026-05-24)
+### P1-7 完成(2026-05-24)— TTS Engine (Layer 5)
+
+- ✅ `core/tts_engine.py`(~110 行)— `synthesize(script, output_path, voice=...) → Path`
+  - 每段独立调 Edge-TTS(zh-CN-YunyangNeural 默认)合成到 tmp MP3
+  - pydub 加 `pause_before_ms` / `pause_after_ms` 静音 → 串联 → 导出 MP3
+  - 异常:`TTSError`(空 sections / 单段失败包装并标段号);`FFmpegNotFoundError`(pydub 报 FileNotFoundError 时友好提示装 ffmpeg)
+  - `_edge_tts_save` 异步包装,`synthesize` 对外同步(asyncio.run 内嵌)
+  - emotion 字段当前不映射 SSML(Edge-TTS 中文 voice SSML 支持有限,P2 再加)
+- ✅ `tests/test_tts_engine.py`(8 个测试,mock edge_tts.Communicate):
+  - 单段合成 / 多段顺序保持 / voice 透传
+  - 父目录自动创建
+  - pause_after_ms 影响总时长(±200ms 容差) / pause_before+after 双向验证
+  - 空 sections 抛 TTSError / 选择性单段失败标段号
+  - 整个文件 `pytest.skipif(shutil.which("ffmpeg") is None)`,无 ffmpeg 环境跳过
+- ✅ `scripts/dryrun.py` 加 `--tts` / `--voice` flag:跑完 ScriptGen 顺手合成 MP3 到 `output/dryrun.mp3`
+- ✅ `tests/test_smoke.py`:把"Layer 入口占位"测试换成"五层全实现"健康检查
+
+**真实验证**(2026-05-24):
+- 用 deepseek-v3.2 跑 2 分钟脚本生成 + TTS → `output/dryrun.mp3` 999KB,实际时长 4.3 分钟(字数超标问题持续)
+- 总耗时 85.8 秒(LLM ~59s + TTS 26.6s),Edge-TTS 完全免费
+- 用户人耳验证音频质量(本次记忆)
+
+**已验证**:Edge-TTS API 真实调用 + pydub 拼接 + MP3 写盘端到端跑通。
+**未验证**:Edge-TTS 长脚本(>10 分钟)的稳定性 / 非中文文本的 voice fallback。
+
+
 
 - ✅ `scripts/dryrun.py`(~150 行)— 端到端 dryrun 工具
   - 构造 ~500 字 mini 假书(深度工作题材),不依赖真实 PDF
@@ -205,12 +230,11 @@
 
 ## 待办 ⏳
 
-### P1 MVP 剩余 2 个任务
+### P1 MVP 剩余 1 个任务
 
-| 任务 | 依赖 | 建议顺序 |
+| 任务 | 依赖 | 备注 |
 |---|---|---|
-| [P1-7] TTS | P1-1 | **1**(独立,可立即开工) |
-| [P1-8] CLI 端到端 | 前面全部 | **2**(需真实 LLM key 验证) |
+| [P1-8] CLI 端到端 | 前面全部 ✅ | 把 cli.py 串成 Parser → Analyzer → Router → ScriptGen → TTS,加 rich 进度展示。完成后 P1 MVP 收官。 |
 
 ### Phase 2 / 3(展望)
 
@@ -235,8 +259,9 @@
 
 ## 度量(当前)
 
-- BookVoice 文件数: **56**(P1-5/6 三个测试 + custom provider 加 ADR 0006 + .env)
-- 代码行数: **~3000**(脚手架 600 + LLM 重构后 ~340 + prompt 468 + parser 460 + analyzer 180 + style_router 50 + script_gen 180 + 测试 ~700)
-- 测试覆盖: **130 个测试**(smoke 6 + LLM 26 + prompts 28 + parser 18 + analyzer 17 + style_router 14 + script_gen 21),全部通过
-- 测试用书: 0 真实书籍(全用 tmp_path / mock LLM)
-- 完成度估计: P1 ~75%(8 个完成 6 个,剩 TTS + CLI 拼接;custom provider 是 LLM 层强化)
+- BookVoice 文件数: **58**(P1-7 新增 `core/tts_engine.py` 重写 + `tests/test_tts_engine.py`)
+- 代码行数: **~3300**(脚手架 600 + LLM ~340 + prompt 468 + parser 460 + analyzer 180 + style_router 50 + script_gen 180 + tts 110 + 测试 ~800 + dryrun 180)
+- 测试覆盖: **138 个测试**(smoke 6 + LLM 26 + prompts 28 + parser 18 + analyzer 17 + style_router 14 + script_gen 21 + tts 8),全部通过
+- 测试用书: 0 真实书籍(全用 tmp_path / mock LLM / mock Edge-TTS)
+- **真实链路验证**: 1 次(deepseek-v3.2 + Edge-TTS YunyangNeural,产出 4.3 分钟 MP3)
+- 完成度估计: P1 ~88%(8 个完成 7 个,剩 CLI 拼接)

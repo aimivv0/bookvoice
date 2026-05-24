@@ -27,6 +27,7 @@ from core.llm import LLM  # noqa: E402
 from core.schemas import BookMetadata, Chapter, ParsedBook, SkillName  # noqa: E402
 from core.script_gen import generate as script_generate  # noqa: E402
 from core.style_router import route  # noqa: E402
+from core.tts_engine import DEFAULT_VOICE, synthesize as tts_synthesize  # noqa: E402
 
 
 SAMPLE_BOOK = ParsedBook(
@@ -79,6 +80,16 @@ def main() -> int:
         "--skill",
         default="auto",
         help="auto(用 router 选)或显式 skill 名:storyteller/analyst/teacher/philosopher/narrator",
+    )
+    parser.add_argument(
+        "--tts",
+        action="store_true",
+        help="跑完 ScriptGen 后顺手合成 MP3 到 output/dryrun.mp3(需要 ffmpeg)",
+    )
+    parser.add_argument(
+        "--voice",
+        default=DEFAULT_VOICE,
+        help=f"Edge-TTS 声音名(默认 {DEFAULT_VOICE})",
     )
     args = parser.parse_args()
 
@@ -141,13 +152,27 @@ def main() -> int:
         )
         print(s.text)
 
+    # --------- Step 4 (可选): TTS ---------
+    if args.tts:
+        hr(f"Step 4/4  TTS  (voice={args.voice})")
+        out_path = ROOT / "output" / "dryrun.mp3"
+        t_step = time.time()
+        tts_synthesize(script, out_path, voice=args.voice)
+        size_kb = out_path.stat().st_size / 1024
+        print(f"[took] {time.time() - t_step:.1f}s")
+        print(f"[file] {out_path}")
+        print(f"[size] {size_kb:.0f} KB")
+
     hr("[OK] 跑通了")
     print(f"总耗时: {time.time() - t0:.1f}s")
-    print(
-        "如果上面 Analyzer 抓得准 + Script 听起来"
-        "口语化、有信息密度、有可落地的建议,说明链路 OK。\n"
-        "下一步:决定是 P1-7 TTS,还是先迭代 prompt。"
-    )
+    if args.tts:
+        print(f"\n听一下:用任意播放器打开 {ROOT / 'output' / 'dryrun.mp3'}")
+    else:
+        print(
+            "如果上面 Analyzer 抓得准 + Script 听起来"
+            "口语化、有信息密度、有可落地的建议,说明链路 OK。\n"
+            "下一步:决定是 P1-7 TTS,还是先迭代 prompt。"
+        )
     return 0
 
 

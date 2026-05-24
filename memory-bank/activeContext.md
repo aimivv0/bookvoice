@@ -3,7 +3,7 @@
 > **这是最重要的文件。** 切换对话 / 重启会话后,agent 必须读完本文件才知道"上次停在哪、现在该做什么"。
 
 **最后更新**: 2026-05-24
-**当前阶段**: P1-5 + P1-6 + custom provider 完成,剩 P1-7 + P1-8
+**当前阶段**: P1-7 完成,P1 MVP 五层全部跑通(剩 P1-8 CLI 端到端)
 
 ---
 
@@ -85,6 +85,7 @@ P1-5 + P1-6 完成,剩 2 个 P1 任务:
 
 ## 重要的最近变更
 
+- **2026-05-24**: **P1-7 TTS 完成,五层 Pipeline 真实端到端跑通**。`core/tts_engine.py` 用 Edge-TTS(zh-CN-YunyangNeural)逐段合成 + pydub 加 pause 静音 + 拼接 → MP3。`scripts/dryrun.py --tts` 跑出 4.3 分钟音频(目标 2 分钟,字数超标问题继续存在)。TTS 单段对外 Microsoft Edge TTS,emotion 暂不映射 SSML(留 P2)。
 - **2026-05-24**: **真实 LLM 链路首次跑通**(deepseek-v3.2 via openclawroot.com 中转站)。`scripts/dryrun.py` 端到端验证 Analyzer→Router→ScriptGen,67.5 秒产出 7 段中文解读脚本。质量评估:类型识别 0.95 准确;Insights/Quotes 贴合原文;Script 口语化、有反差例子、可落地动作 ✅。**已知瑕疵**:字数控制 prompt 失效(目标 3 分钟 840 字,实际 1673 字 ≈ 6 分钟),需 P2 强化约束。
 - **2026-05-24**: **Windows 系统代理坑修复**。`core/llm.py` 给 anthropic/openai 客户端注入 `httpx.Client(trust_env=False)`,跳过 Windows 注册表里的本地代理(常见 Clash/V2Ray 端口),否则 SSL 握手会失败。即使 env 变量干净,`urllib.request.getproxies()` 仍会从注册表读取代理。
 - **2026-05-24**: **中转站模型名因站而异**。`gpt-4o-mini` / `deepseek-chat` 这些 OpenAI 官方名在某些中转站不存在;`GET /v1/models` 列实际权限,选其中支持的(此用户中转站走 `deepseek-v3.2`)。
