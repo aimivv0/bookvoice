@@ -57,9 +57,13 @@ script_generator:
 
 # ============================================================
 # Layer 5: TTS
+# 见 ADR 0003 (Edge-TTS) / spec tts-multi-provider (CosyVoice 2)
+# 注:代码层实际默认 provider 在 core/tts_providers/__init__.py 的 DEFAULT_PROVIDER
+# (当前 = cosyvoice;无 SILICONFLOW_API_KEY 时自动 fallback edge)。
+# 本字段当前仅作参考,未被 cli.py 读取;CLI 优先用 --tts-provider / BOOKVOICE_TTS_PROVIDER。
 # ============================================================
 tts:
-  provider: edge
+  provider: edge                     # 可选值: cosyvoice | edge
   voice: zh-CN-YunyangNeural         # 主声 (见 ADR 0003)
   rate: "+0%"
   volume: "+0%"
