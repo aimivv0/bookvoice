@@ -3,17 +3,18 @@
 
 # ============================================================
 # LLM (见 ADR 0001: DeepSeek 主 / GLM 备 / Claude opt-in)
-# 三家都通过 Anthropic API 兼容层接入
+# 见 ADR 0006: custom provider 支持 OpenAI 兼容中转站
+# 三家内置 provider 通过 Anthropic API 兼容层接入;custom 走 OpenAI 协议
 # ============================================================
 llm:
-  provider: deepseek          # deepseek | glm | claude
-  model: deepseek-chat        # deepseek-chat | glm-4-flash | claude-sonnet-4-6
+  provider: deepseek          # deepseek | glm | claude | custom
+  model: deepseek-chat        # deepseek-chat | glm-4-flash | claude-sonnet-4-6 | (custom 走 BOOKVOICE_LLM_MODEL)
   temperature: 0.7
   max_tokens: 4096
   timeout_sec: 60
   max_retries: 3
 
-# Anthropic 兼容端点 (provider 选择对应一项)
+# Anthropic 兼容端点 (provider 选择对应一项;custom 用 BOOKVOICE_LLM_BASE_URL)
 llm_endpoints:
   deepseek: https://api.deepseek.com/anthropic
   glm: https://open.bigmodel.cn/api/anthropic

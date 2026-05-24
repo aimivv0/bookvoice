@@ -158,6 +158,30 @@
 **未验证**:**真实 LLM 调用未跑过**(用户尚未填 `.env` 里的 LLM key)。但 mock 覆盖了 5 种 skill prompt 加载 + 占位符填充 + JSON 容错 + 字段校验全部关键路径。装好 key 后即可端到端跑 PDF→脚本。
 
 
+### Custom Provider 完成(2026-05-24)— OpenAI 兼容中转站接入
+
+- ✅ `decisions/0006-custom-llm-provider.md`(ADR)
+- ✅ `core/llm.py` 重构:
+  - `ProviderConfig` 新增 `protocol: Literal["anthropic", "openai"]`
+  - `PROVIDERS` 表加 `custom` provider(protocol="openai",base_url/model 默认 None)
+  - `LLM.__init__` 新增 `_resolve_model` / `_resolve_api_key` / `_resolve_base_url`
+  - custom provider 从 env 读 `BOOKVOICE_LLM_BASE_URL` / `_API_KEY` / `_MODEL`,缺一即报 `LLMConfigError`
+  - `chat()` 按 protocol 分派 `_build_anthropic_call` / `_build_openai_call`
+  - `_to_openai_messages`:OpenAI 把 system 保留在 messages 数组,override 替换原始 system
+  - `_parse_openai_response`:提 `choices[0].message.content` 与 `usage.prompt_tokens/completion_tokens`
+  - `_retryable_exceptions(protocol)` 按协议返回对应 SDK 的异常类型
+- ✅ `requirements.txt` 加 `openai>=1.50`(已装 2.38.0)
+- ✅ `.env.example` 加 `BOOKVOICE_LLM_BASE_URL/API_KEY/MODEL` 注释块
+- ✅ `config.yaml` `provider` 选项加 `custom`
+- ✅ `tests/test_llm.py` 加 10 个 custom 用例:
+  - 配置错误 3:缺 base_url / 缺 model / 缺 api_key
+  - 客户端构造 2:env 解析 / 显式参数覆盖
+  - chat 5:返回 text+tokens / system 留 messages / system override / temperature+max_tokens / 重试瞬时错误
+
+**已验证**:全套 **130/130 通过**(原 120 + custom 10)。三家内置 provider 0 回归。
+**未验证**:**真实中转站调用未跑过**(用户尚未填 `.env`)。但 mock 覆盖了 openai SDK 调用协议、消息格式、响应解析、配置错误、重试全部关键路径。
+
+
 ## 进行中 🔄
 
 (无,等待启动 P1-7)
@@ -194,8 +218,8 @@
 
 ## 度量(当前)
 
-- BookVoice 文件数: **54**(P1-5 + P1-6 新增 3 个测试文件,改动 9 个源文件)
-- 代码行数: **~2700**(脚手架 600 + LLM 400 + prompt 468 + parser 460 + analyzer 180 + style_router 50 + script_gen 180 + 测试 ~400)
-- 测试覆盖: **120 个测试**(smoke 6 + LLM 16 + prompts 28 + parser 18 + analyzer 17 + style_router 14 + script_gen 21),全部通过
+- BookVoice 文件数: **56**(P1-5/6 三个测试 + custom provider 加 ADR 0006 + .env)
+- 代码行数: **~3000**(脚手架 600 + LLM 重构后 ~340 + prompt 468 + parser 460 + analyzer 180 + style_router 50 + script_gen 180 + 测试 ~700)
+- 测试覆盖: **130 个测试**(smoke 6 + LLM 26 + prompts 28 + parser 18 + analyzer 17 + style_router 14 + script_gen 21),全部通过
 - 测试用书: 0 真实书籍(全用 tmp_path / mock LLM)
-- 完成度估计: P1 ~75%(8 个完成 6 个,剩 TTS + CLI 拼接)
+- 完成度估计: P1 ~75%(8 个完成 6 个,剩 TTS + CLI 拼接;custom provider 是 LLM 层强化)

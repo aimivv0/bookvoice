@@ -4,6 +4,8 @@
 
 # === LLM (通过 Anthropic API 兼容层,见 ADR 0001) ===
 anthropic>=0.40
+# OpenAI SDK 用于 custom provider 接入 OpenAI 兼容中转站(见 ADR 0006)
+openai>=1.50
 
 # === CLI / UI ===
 click>=8.1

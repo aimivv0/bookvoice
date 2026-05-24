@@ -13,6 +13,7 @@
 | LLM(主) | **DeepSeek-V3 API** | MIT (SDK) | 1 元 / 100 万 token,中文极强 |
 | LLM(备) | **智谱 GLM-4-Flash** | MIT (SDK) | 完全免费 tier |
 | LLM(高端) | Anthropic Claude | MIT (SDK) | opt-in,付费 |
+| LLM(中转) | **OpenAI 兼容中转站** | MIT (SDK) | 用户自带 key 走 custom provider(ADR 0006) |
 | PDF 解析 | **MinerU** | Apache-2.0 | 中文版式 + 扫描件 |
 | EPUB | ebooklib | AGPL-3.0 → ❌ | **重新评估**(MVP 先不做 EPUB) |
 | DOCX | python-docx | MIT | |
@@ -45,13 +46,17 @@
 
 ```python
 from core.llm import LLM
-llm = LLM(provider="deepseek")  # 或 "glm" / "claude"
+llm = LLM(provider="deepseek")  # 或 "glm" / "claude" / "custom"
 response = llm.chat(messages, temperature=0.7)
 ```
 
+支持两种协议(透明分派):
+- `anthropic` 协议:DeepSeek / GLM / Claude(走 Anthropic API 兼容端点)
+- `openai` 协议:custom provider(走 OpenAI Chat Completions 兼容端点,见 ADR 0006)
+
 切换 provider 只改 config / 环境变量,业务代码不动。
 
-**禁止**在业务代码里直接 `import openai` / `import anthropic`。
+**禁止**在业务代码里直接 `import openai` / `import anthropic`(只允许在 `core/llm.py` 内)。
 
 ## 运行依赖
 
@@ -104,6 +109,7 @@ pip install -i https://pypi.tuna.tsinghua.edu.cn/simple -r requirements.txt
 | DeepSeek SDK | MIT | ✅ | |
 | 智谱 SDK | MIT | ✅ | |
 | Anthropic SDK | MIT | ✅ | |
+| OpenAI SDK | MIT | ✅ | 仅 `core/llm.py` 内用,业务代码透明 |
 | MinerU | Apache-2.0 | ✅ | |
 | Edge-TTS | GPL-3 | ⚠️ | 仅 client 调用,不传染(ADR 0005) |
 | Gradio | Apache-2.0 | ✅ | |
@@ -141,6 +147,6 @@ GLM-4-Flash 同等量级**完全免费**。
 - ❌ **LangChain 完整包**: 只用 text_splitters
 - ❌ **LlamaIndex**: 太重,MVP 不需要
 - ❌ **PyMuPDF**: AGPL-3,商业化不友好
-- ❌ **OpenAI SDK 锁定**: 抽象层之后业务代码不直接依赖任何 SDK
+- ❌ **业务代码直接依赖任何 LLM SDK**: 抽象层之后业务代码只通过 `core/llm.py` 调用,openai / anthropic SDK 仅在 `core/llm.py` 内 import
 - ❌ **本地 LLM(Qwen 等)**: 用户内存不够
 - ❌ **CrewAI / AutoGen / LangGraph**: 由 aitk 框架处理协作,业务代码无需编排引擎

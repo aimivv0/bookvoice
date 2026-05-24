@@ -230,3 +230,196 @@ def test_chat_non_retryable_error_bubbles(fake_keys):
         with pytest.raises(BoomError):
             llm.chat([LLMMessage(role="user", content="hi")])
     assert client.messages.create.call_count == 1
+
+
+# ============================================================================
+# Custom provider (OpenAI 兼容中转站,ADR 0006)
+# ============================================================================
+
+def _fake_openai_response(
+    text: str = "hi",
+    prompt_tokens: int = 10,
+    completion_tokens: int = 5,
+) -> SimpleNamespace:
+    """构造 OpenAI Chat Completions 假返回。"""
+    msg = SimpleNamespace(content=text, role="assistant")
+    choice = SimpleNamespace(message=msg, finish_reason="stop", index=0)
+    return SimpleNamespace(
+        choices=[choice],
+        usage=SimpleNamespace(
+            prompt_tokens=prompt_tokens,
+            completion_tokens=completion_tokens,
+            total_tokens=prompt_tokens + completion_tokens,
+        ),
+    )
+
+
+@pytest.fixture
+def custom_env(monkeypatch):
+    monkeypatch.setenv("BOOKVOICE_LLM_API_KEY", "fake-custom-key")
+    monkeypatch.setenv("BOOKVOICE_LLM_BASE_URL", "https://proxy.example.com/v1")
+    monkeypatch.setenv("BOOKVOICE_LLM_MODEL", "gpt-4o-mini")
+
+
+# ----------------------------------------------------------------------------
+# 配置错误
+# ----------------------------------------------------------------------------
+
+def test_custom_missing_base_url_raises(monkeypatch):
+    monkeypatch.setenv("BOOKVOICE_LLM_API_KEY", "k")
+    monkeypatch.setenv("BOOKVOICE_LLM_MODEL", "m")
+    monkeypatch.delenv("BOOKVOICE_LLM_BASE_URL", raising=False)
+    from core.llm import LLM, LLMConfigError
+    with pytest.raises(LLMConfigError, match="base URL"):
+        LLM(provider="custom")
+
+
+def test_custom_missing_model_raises(monkeypatch):
+    monkeypatch.setenv("BOOKVOICE_LLM_API_KEY", "k")
+    monkeypatch.setenv("BOOKVOICE_LLM_BASE_URL", "https://x")
+    monkeypatch.delenv("BOOKVOICE_LLM_MODEL", raising=False)
+    from core.llm import LLM, LLMConfigError
+    with pytest.raises(LLMConfigError, match="model"):
+        LLM(provider="custom")
+
+
+def test_custom_missing_api_key_raises(monkeypatch):
+    monkeypatch.setenv("BOOKVOICE_LLM_BASE_URL", "https://x")
+    monkeypatch.setenv("BOOKVOICE_LLM_MODEL", "m")
+    monkeypatch.delenv("BOOKVOICE_LLM_API_KEY", raising=False)
+    from core.llm import LLM, LLMConfigError
+    with pytest.raises(LLMConfigError, match="Missing API key"):
+        LLM(provider="custom")
+
+
+# ----------------------------------------------------------------------------
+# OpenAI 客户端构造
+# ----------------------------------------------------------------------------
+
+def test_custom_constructs_openai_client_with_env_values(custom_env):
+    with patch("openai.OpenAI") as mock_oai:
+        from core.llm import LLM
+        llm = LLM(provider="custom")
+    kwargs = mock_oai.call_args.kwargs
+    assert kwargs["api_key"] == "fake-custom-key"
+    assert kwargs["base_url"] == "https://proxy.example.com/v1"
+    assert llm.model == "gpt-4o-mini"
+    assert llm.protocol == "openai"
+
+
+def test_custom_explicit_args_override_env(custom_env):
+    with patch("openai.OpenAI") as mock_oai:
+        from core.llm import LLM
+        llm = LLM(
+            provider="custom",
+            model="claude-sonnet-4-5",
+            api_key="explicit-key",
+            base_url="https://other.example.com/v1",
+        )
+    kwargs = mock_oai.call_args.kwargs
+    assert kwargs["api_key"] == "explicit-key"
+    assert kwargs["base_url"] == "https://other.example.com/v1"
+    assert llm.model == "claude-sonnet-4-5"
+
+
+# ----------------------------------------------------------------------------
+# chat 调用 (OpenAI 协议)
+# ----------------------------------------------------------------------------
+
+def test_custom_chat_returns_text_and_tokens(custom_env):
+    from core.llm import LLM
+    from core.schemas import LLMMessage
+    with patch("openai.OpenAI") as mock_oai:
+        client = mock_oai.return_value
+        client.chat.completions.create.return_value = _fake_openai_response(
+            text="hello", prompt_tokens=20, completion_tokens=8
+        )
+        llm = LLM(provider="custom")
+        resp = llm.chat([LLMMessage(role="user", content="hi")])
+    assert resp.text == "hello"
+    assert resp.input_tokens == 20
+    assert resp.output_tokens == 8
+    assert resp.model == "gpt-4o-mini"
+
+
+def test_custom_chat_keeps_system_in_messages(custom_env):
+    """OpenAI 协议下 system 作为 messages 数组中的一条,不抽出顶层。"""
+    from core.llm import LLM
+    from core.schemas import LLMMessage
+    with patch("openai.OpenAI") as mock_oai:
+        client = mock_oai.return_value
+        client.chat.completions.create.return_value = _fake_openai_response()
+        llm = LLM(provider="custom")
+        llm.chat(
+            [
+                LLMMessage(role="system", content="you are helpful"),
+                LLMMessage(role="user", content="hi"),
+            ]
+        )
+    kwargs = client.chat.completions.create.call_args.kwargs
+    assert kwargs["messages"] == [
+        {"role": "system", "content": "you are helpful"},
+        {"role": "user", "content": "hi"},
+    ]
+    # OpenAI 不接受顶层 system 参数
+    assert "system" not in kwargs
+
+
+def test_custom_chat_system_override_replaces_message(custom_env):
+    from core.llm import LLM
+    from core.schemas import LLMMessage
+    with patch("openai.OpenAI") as mock_oai:
+        client = mock_oai.return_value
+        client.chat.completions.create.return_value = _fake_openai_response()
+        llm = LLM(provider="custom")
+        llm.chat(
+            [
+                LLMMessage(role="system", content="A"),
+                LLMMessage(role="user", content="hi"),
+            ],
+            system="B",
+        )
+    kwargs = client.chat.completions.create.call_args.kwargs
+    # override 取代原始 system,只保留 user
+    assert kwargs["messages"] == [
+        {"role": "system", "content": "B"},
+        {"role": "user", "content": "hi"},
+    ]
+
+
+def test_custom_chat_passes_temperature_and_max_tokens(custom_env):
+    from core.llm import LLM
+    from core.schemas import LLMMessage
+    with patch("openai.OpenAI") as mock_oai:
+        client = mock_oai.return_value
+        client.chat.completions.create.return_value = _fake_openai_response()
+        llm = LLM(provider="custom")
+        llm.chat([LLMMessage(role="user", content="hi")], temperature=0.3, max_tokens=1024)
+    kwargs = client.chat.completions.create.call_args.kwargs
+    assert kwargs["temperature"] == 0.3
+    assert kwargs["max_tokens"] == 1024
+    assert kwargs["model"] == "gpt-4o-mini"
+
+
+# ----------------------------------------------------------------------------
+# 重试 (OpenAI 异常)
+# ----------------------------------------------------------------------------
+
+def test_custom_chat_retries_on_transient_error(custom_env):
+    from openai import APIConnectionError as OpenAIConnErr
+    from core.llm import LLM
+    from core.schemas import LLMMessage
+
+    fake_err = OpenAIConnErr(request=None)  # type: ignore[arg-type]
+    with patch("openai.OpenAI") as mock_oai:
+        client = mock_oai.return_value
+        client.chat.completions.create.side_effect = [
+            fake_err,
+            fake_err,
+            _fake_openai_response(text="ok"),
+        ]
+        with patch("core.llm.wait_exponential", return_value=lambda _: 0):
+            llm = LLM(provider="custom", max_retries=3)
+            resp = llm.chat([LLMMessage(role="user", content="hi")])
+    assert resp.text == "ok"
+    assert client.chat.completions.create.call_count == 3

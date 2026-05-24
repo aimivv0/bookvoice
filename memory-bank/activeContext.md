@@ -3,7 +3,7 @@
 > **这是最重要的文件。** 切换对话 / 重启会话后,agent 必须读完本文件才知道"上次停在哪、现在该做什么"。
 
 **最后更新**: 2026-05-24
-**当前阶段**: P1-5 + P1-6 完成,剩 P1-7 + P1-8
+**当前阶段**: P1-5 + P1-6 + custom provider 完成,剩 P1-7 + P1-8
 
 ---
 
@@ -52,7 +52,7 @@ P1-5 + P1-6 完成,剩 2 个 P1 任务:
 - **基于 aitk 框架**: 沿用 aitk 全部 SOP
 - **五层 Pipeline**: Parser → Analyzer → Style Router → Script Generator → TTS
 - **5 种 SKILL**: prompt + 元数据常量已实现,**全部解读逻辑在 prompt 里**(AGENTS.md 5.2)
-- **LLM**: Anthropic 兼容层,已实现
+- **LLM**: Anthropic 兼容层(三家内置)+ OpenAI 兼容(custom provider,中转站,ADR 0006)
 - **Parser**: TXT/DOCX/MD/PDF(mineru)已实现
 - **Analyzer**: 短书单次 / 长书抽样,MapReduce 留 P2
 - **Style Router**: 字典 + threshold,不调 LLM
@@ -80,7 +80,8 @@ P1-5 + P1-6 完成,剩 2 个 P1 任务:
 
 ## 重要的最近变更
 
-- **2026-05-24**: P1-5 Analyzer + P1-6 Router & Script Gen 完成。120/120 测试通过。
+- **2026-05-24**: 加入 custom provider 支持 OpenAI 兼容中转站(ADR 0006)。`core/llm.py` 重构,按 protocol(anthropic/openai)分派 SDK。`.env.example` 加 `BOOKVOICE_LLM_BASE_URL/API_KEY/MODEL`。tests 增加 10 个 custom 用例,全套 130/130 通过。
+- **2026-05-24**: P1-5 Analyzer + P1-6 Router & Script Gen 完成。
 - **2026-05-24**: 项目 git init,首次 commit `923732e`(P1-1~P1-4)
 - **2026-05-24**: P1-3 Parser 完成(TXT/DOCX/MD 真实跑通,PDF 走 mineru CLI 已 mock 验证)
 - **2026-05-24**: 发现 MinerU 3.x License 已从 AGPL 改为 MinerU Open Source License(基于 Apache 2.0)
