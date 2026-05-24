@@ -1,7 +1,13 @@
-"""BookVoice CLI 入口。
+"""BookVoice CLI 入口(thin shell)。
 
 五层 Pipeline 端到端:
     Parser → Analyzer → Style Router → Script Generator → TTS
+
+实际五层调用集中在 `core.pipeline.run` generator,本文件只负责:
+    1. click 选项解析 + dotenv 加载
+    2. 把参数装成 `PipelineRequest`
+    3. 消费 `pipeline.run` 的 yield 流,逐层 rich console 渲染进度
+    4. 把已知业务异常包成友好的 `click.ClickException`
 
 用法:
     python cli.py -i book.pdf -o out.mp3
@@ -15,9 +21,7 @@ TTS voice 默认按 provider 自动选(edge: zh-CN-YunyangNeural;cosyvoice: FunA
 """
 from __future__ import annotations
 
-import json
 import os
-import sys
 import time
 from pathlib import Path
 
@@ -28,17 +32,25 @@ from rich.console import Console
 # 在 import core.* 之前加载 .env
 load_dotenv(Path(__file__).parent / ".env")
 
-from core.analyzer import AnalyzerError, analyze
-from core.llm import LLM, LLMConfigError, LLMError
-from core.parser import ParserError, parse
-from core.schemas import BookAnalysis, ParsedBook, Script
-from core.script_gen import ScriptGenError, generate as script_generate
-from core.style_router import route
-from core.tts_engine import FFmpegNotFoundError, TTSError, synthesize
+from core import pipeline
+from core.analyzer import AnalyzerError
+from core.llm import LLMConfigError, LLMError
+from core.parser import ParserError
+from core.pipeline import PipelineEvent, PipelineRequest, PipelineResult
+from core.script_gen import ScriptGenError
+from core.tts_engine import FFmpegNotFoundError, TTSError
 
 console = Console()
 
 SKILL_CHOICES = ("auto", "storyteller", "analyst", "teacher", "philosopher", "narrator")
+
+_LAYER_LABELS: dict[str, str] = {
+    "parser": "[1/5] Parser",
+    "analyzer": "[2/5] Analyzer",
+    "router": "[3/5] Style Router",
+    "script_gen": "[4/5] Script Generator",
+    "tts": "[5/5] TTS",
+}
 
 
 @click.command(context_settings={"help_option_names": ["-h", "--help"]})
@@ -119,156 +131,85 @@ def main(
     )
     console.print()
 
-    # ---------------- 准备 LLM ----------------
-    # timeout 加大到 180s:LLM 生成 15-60 分钟脚本需要 4000+ tokens 输出,
-    # 经中转站 / 国产 API 时常常 >60s(默认值)。
-    try:
-        llm = LLM(provider=resolved_provider, timeout_sec=180.0)
-    except LLMConfigError as e:
-        raise click.ClickException(f"LLM 配置错误: {e}") from e
+    request = PipelineRequest(
+        input_path=input_path,
+        output_path=output_path,
+        skill=skill,
+        duration_min=duration,
+        no_tts=no_tts,
+        llm_provider=resolved_provider,
+        tts_provider=tts_provider,
+        tts_voice=voice,
+    )
 
     t0 = time.time()
+    result: PipelineResult | None = None
 
-    # ---------------- Layer 1: Parser ----------------
-    book = _run_step(
-        "[1/5] Parser",
-        lambda: _do_parse(input_path),
-        on_error=(ParserError, "解析失败"),
-    )
-    console.print(
-        f"      title={book.metadata.title!r}, author={book.metadata.author!r}, "
-        f"chapters={len(book.chapters)}, words={book.metadata.word_count}"
-    )
-
-    # ---------------- Layer 2: Analyzer ----------------
-    analysis = _run_step(
-        "[2/5] Analyzer",
-        lambda: analyze(book, llm=llm),
-        on_error=(AnalyzerError, "分析失败"),
-        on_llm_error=True,
-    )
-    console.print(
-        f"      book_type={analysis.book_type} (conf={analysis.confidence:.2f}), "
-        f"themes={len(analysis.core_themes)}, insights={len(analysis.key_insights)}"
-    )
-
-    # ---------------- Layer 3: Style Router ----------------
-    skill_name = _run_step(
-        "[3/5] Style Router",
-        lambda: _do_route(analysis, skill),
-        on_error=(Exception, "路由失败"),
-    )
-    console.print(f"      skill = {skill_name}")
-
-    # ---------------- Layer 4: Script Generator ----------------
-    script = _run_step(
-        "[4/5] Script Generator",
-        lambda: script_generate(analysis, book.metadata, skill_name, duration, llm=llm),
-        on_error=(ScriptGenError, "脚本生成失败"),
-        on_llm_error=True,
-    )
-    console.print(
-        f"      sections={len(script.sections)}, words={script.total_words}, "
-        f"est={script.estimated_duration_sec / 60:.1f} min"
-    )
-
-    # ---------------- Layer 5: TTS (可选跳过) ----------------
-    if no_tts:
-        console.print("[5/5] TTS [yellow]跳过(--no-tts)[/yellow]")
-        _write_script_json(script, output_path)
-        console.print(f"      脚本写入 {output_path}")
-    else:
-        try:
-            _run_step(
-                "[5/5] TTS",
-                lambda: synthesize(
-                    script, output_path, provider=tts_provider, voice=voice
-                ),
-                on_error=(TTSError, "TTS 合成失败"),
-            )
-            size_kb = output_path.stat().st_size / 1024
-            console.print(f"      {output_path} ({size_kb:.0f} KB)")
-        except click.ClickException:
-            # TTS 失败时,把脚本旁路保存,方便用户后续单独合成
-            fallback = output_path.with_suffix(".script.json")
-            _write_script_json(script, fallback)
+    try:
+        for evt in pipeline.run(request):
+            if isinstance(evt, PipelineResult):
+                result = evt
+                continue
+            _render_event(evt)
+    except LLMConfigError as e:
+        raise click.ClickException(f"LLM 配置错误: {e}") from e
+    except ParserError as e:
+        raise click.ClickException(f"解析失败: {e}") from e
+    except AnalyzerError as e:
+        raise click.ClickException(f"分析失败: {e}") from e
+    except ScriptGenError as e:
+        raise click.ClickException(f"脚本生成失败: {e}") from e
+    except (TTSError, FFmpegNotFoundError) as e:
+        # pipeline.run 在 raise 前已经把脚本写到 .script.json,这里只提示
+        fallback = output_path.with_suffix(".script.json")
+        if fallback.exists():
             console.print(
                 f"[yellow]提示: 脚本已保存到 {fallback},可后续单独合成 TTS。[/yellow]"
             )
-            raise
+        raise click.ClickException(f"TTS 合成失败: {e}") from e
+    except LLMError as e:
+        raise click.ClickException(f"LLM 调用失败: {e}") from e
+    except Exception as e:
+        # SDK 原生异常(openai.APITimeoutError / RateLimitError 等)在 LLM 步骤
+        # 重试耗尽后会冒到这里,给统一的友好提示。
+        raise click.ClickException(
+            f"LLM 调用失败({type(e).__name__}): {e}"
+        ) from e
 
+    # ---------------- 完成行 ----------------
     total = time.time() - t0
     console.print()
+    if result is not None and result.tts_skipped:
+        console.print(f"      脚本写入 {result.output_path}")
+    elif result is not None and not result.tts_skipped:
+        try:
+            size_kb = result.output_path.stat().st_size / 1024
+            console.print(f"      {result.output_path} ({size_kb:.0f} KB)")
+        except OSError:
+            pass
     console.print(f"[bold green]完成[/bold green],总耗时 {total:.1f}s")
 
 
 # ---------------------------------------------------------------------------
-# 辅助
+# 进度渲染
 # ---------------------------------------------------------------------------
 
-def _run_step(label: str, fn, *, on_error: tuple, on_llm_error: bool = False):
-    """统一执行 + 计时 + 错误包装。"""
-    exc_type, msg = on_error
-    console.print(f"{label}...", end=" ")
-    t = time.time()
-    try:
-        result = fn()
-    except FFmpegNotFoundError as e:
-        console.print("[red]失败[/red]")
-        raise click.ClickException(str(e)) from e
-    except LLMError as e:
-        console.print("[red]失败[/red]")
-        if on_llm_error:
-            raise click.ClickException(f"LLM 调用失败: {e}") from e
-        raise
-    except exc_type as e:
-        console.print("[red]失败[/red]")
-        raise click.ClickException(f"{msg}: {e}") from e
-    except Exception as e:
-        # SDK 原生异常(openai.APITimeoutError / RateLimitError 等)在 LLM 步骤
-        # 重试耗尽后会抛到这里;给友好提示。
-        if on_llm_error:
-            console.print("[red]失败[/red]")
-            raise click.ClickException(
-                f"LLM 调用失败({type(e).__name__}): {e}"
-            ) from e
-        raise
-    console.print(f"[green]{time.time() - t:.1f}s[/green]")
-    return result
+def _render_event(evt: PipelineEvent) -> None:
+    """把 PipelineEvent 渲染成 rich console 行,与 P1 输出格式对齐。
 
-
-def _do_parse(input_path: Path) -> ParsedBook:
-    return parse(input_path)
-
-
-def _do_route(analysis: BookAnalysis, skill: str):
-    if skill == "auto":
-        return route(analysis)
-    return skill  # 用户显式指定的 skill
-
-
-def _write_script_json(script: Script, path: Path) -> None:
-    """把 Script 序列化为 JSON,便于复用或调试。"""
-    data = {
-        "skill_used": script.skill_used,
-        "duration_target_min": script.duration_target_min,
-        "total_words": script.total_words,
-        "estimated_duration_sec": script.estimated_duration_sec,
-        "sections": [
-            {
-                "id": s.id,
-                "title": s.title,
-                "text": s.text,
-                "emotion": s.emotion,
-                "pause_before_ms": s.pause_before_ms,
-                "pause_after_ms": s.pause_after_ms,
-                "duration_estimate_sec": s.duration_estimate_sec,
-            }
-            for s in script.sections
-        ],
-    }
-    path.parent.mkdir(parents=True, exist_ok=True)
-    path.write_text(json.dumps(data, ensure_ascii=False, indent=2), encoding="utf-8")
+    - start:`{label}... `(不换行,接下一次 done 的耗时)
+    - done :`{elapsed:.1f}s` + 紧跟一行 detail
+    - skipped(只 TTS 用):`{label} [yellow]跳过(--no-tts)[/yellow]`
+    """
+    label = _LAYER_LABELS.get(evt.layer, evt.layer)
+    if evt.status == "start":
+        console.print(f"{label}...", end=" ")
+    elif evt.status == "done":
+        console.print(f"[green]{evt.elapsed_sec:.1f}s[/green]")
+        if evt.detail:
+            console.print(f"      {evt.detail}")
+    elif evt.status == "skipped":
+        console.print(f"{label} [yellow]跳过(--no-tts)[/yellow]")
 
 
 if __name__ == "__main__":

@@ -77,13 +77,18 @@ def sample_script():
 
 @pytest.fixture
 def all_layers_mocked(sample_book, sample_analysis, sample_script):
-    """patch 五层入口 + LLM 构造,确保不打网络。"""
-    with patch("cli.LLM") as m_llm, \
-         patch("cli.parse", return_value=sample_book) as m_parse, \
-         patch("cli.analyze", return_value=sample_analysis) as m_analyze, \
-         patch("cli.route", return_value="analyst") as m_route, \
-         patch("cli.script_generate", return_value=sample_script) as m_script, \
-         patch("cli.synthesize") as m_synth:
+    """patch 五层入口 + LLM 构造,确保不打网络。
+
+    T4 重构后:cli.py 走 `core.pipeline.run`,五层入口在 pipeline 模块的命名空间里
+    (pipeline.py 用 `from core.parser import parse` 等 import 进来)。patch 这些
+    pipeline 内部符号即可让真实 `pipeline.run` 跑通而五层全被替身。
+    """
+    with patch("core.pipeline.LLM") as m_llm, \
+         patch("core.pipeline.parse", return_value=sample_book) as m_parse, \
+         patch("core.pipeline.analyze", return_value=sample_analysis) as m_analyze, \
+         patch("core.pipeline.route", return_value="analyst") as m_route, \
+         patch("core.pipeline.script_generate", return_value=sample_script) as m_script, \
+         patch("core.pipeline.synthesize") as m_synth:
 
         # 让 synthesize 在 output_path 写个假 mp3
         def _fake_synth(script, output_path, **kw):
@@ -267,7 +272,7 @@ def test_no_tts_writes_script_json(runner, input_txt, tmp_path, all_layers_mocke
 def test_llm_config_error_friendly(runner, input_txt, tmp_path):
     """缺 API key 应给出友好错误,而非 traceback。"""
     from cli import main
-    with patch("cli.LLM") as m_llm:
+    with patch("core.pipeline.LLM") as m_llm:
         from core.llm import LLMConfigError
         m_llm.side_effect = LLMConfigError("Missing API key for provider 'deepseek'")
         result = runner.invoke(
@@ -285,12 +290,12 @@ def test_tts_failure_saves_script(
     from core.tts_engine import TTSError
 
     out = tmp_path / "out.mp3"
-    with patch("cli.LLM"), \
-         patch("cli.parse", return_value=sample_book), \
-         patch("cli.analyze", return_value=sample_analysis), \
-         patch("cli.route", return_value="analyst"), \
-         patch("cli.script_generate", return_value=sample_script), \
-         patch("cli.synthesize", side_effect=TTSError("Edge-TTS 网络挂了")):
+    with patch("core.pipeline.LLM"), \
+         patch("core.pipeline.parse", return_value=sample_book), \
+         patch("core.pipeline.analyze", return_value=sample_analysis), \
+         patch("core.pipeline.route", return_value="analyst"), \
+         patch("core.pipeline.script_generate", return_value=sample_script), \
+         patch("core.pipeline.synthesize", side_effect=TTSError("Edge-TTS 网络挂了")):
         result = runner.invoke(main, ["-i", str(input_txt), "-o", str(out)])
 
     assert result.exit_code != 0
@@ -305,7 +310,8 @@ def test_parser_error_friendly(runner, input_txt, tmp_path):
     from cli import main
     from core.parser import ParserError
 
-    with patch("cli.LLM"), patch("cli.parse", side_effect=ParserError("文件损坏")):
+    with patch("core.pipeline.LLM"), \
+         patch("core.pipeline.parse", side_effect=ParserError("文件损坏")):
         result = runner.invoke(
             main, ["-i", str(input_txt), "-o", str(tmp_path / "out.mp3")]
         )
