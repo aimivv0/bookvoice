@@ -1,0 +1,23 @@
+# 个人本地配置(gitignored)
+
+> 复制本文件为 `CLAUDE.local.md`,放入你的个人偏好。**不要提交到 git**。
+
+## 我的偏好
+
+- 我是: <你的角色 / 经验描述>
+- 沟通语言: 中文
+- 输出风格: <简洁 / 详细 / ...>
+
+## 我现在使用的 LLM provider
+
+- [ ] Claude 官方 (Anthropic API)
+- [ ] DeepSeek (`https://api.deepseek.com/anthropic`)
+- [ ] 智谱 GLM-4 (`https://open.bigmodel.cn/api/anthropic`)
+- [ ] 其他: ____
+
+## 项目特定约定(只对我自己生效)
+
+(可选)在这里写你个人想 override 的工作流。例如:
+- 我的 commit 习惯
+- 我电脑的特殊路径
+- 我用的特殊工具

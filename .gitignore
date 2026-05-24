@@ -1,0 +1,47 @@
+# 个人本地配置
+CLAUDE.local.md
+.claude/settings.local.json
+
+# 环境与依赖
+.env
+.env.local
+venv/
+.venv/
+__pycache__/
+*.pyc
+*.pyo
+node_modules/
+.pnpm-store/
+
+# Python 打包 / 缓存
+*.egg-info/
+build/
+dist/
+.mypy_cache/
+.ruff_cache/
+.pytest_cache/
+.coverage
+htmlcov/
+
+# 测试 fixture (含真实书籍, 版权)
+tests/fixtures/
+
+# IDE
+.vscode/
+.idea/
+*.swp
+*.swo
+
+# OS
+.DS_Store
+Thumbs.db
+desktop.ini
+
+# Claude Code 运行时产物(不进 git)
+.claude/cache/
+.claude/logs/
+
+# 输出与临时文件
+output/
+tmp/
+*.log

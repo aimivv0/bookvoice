@@ -1,0 +1,37 @@
+{
+  "$schema": "https://json.schemastore.org/claude-code-settings.json",
+  "_comment": "aitk 框架的项目级 Claude Code 配置。修改后 Claude Code 会自动加载。",
+  "hooks": {
+    "SessionStart": [
+      {
+        "matcher": "startup|resume|clear|compact",
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo '=== aitk: 会话恢复 ===' && echo '--- activeContext.md ---' && cat memory-bank/activeContext.md 2>/dev/null && echo && echo '--- progress.md (最近 50 行) ---' && tail -n 50 memory-bank/progress.md 2>/dev/null"
+          }
+        ]
+      }
+    ],
+    "PreCompact": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo '⚠️  aitk 提醒:对话即将压缩。请在 memory-bank/activeContext.md 写下当前状态,避免重要决策丢失。' 1>&2"
+          }
+        ]
+      }
+    ],
+    "Stop": [
+      {
+        "hooks": [
+          {
+            "type": "command",
+            "command": "echo '💡 aitk 提醒:如果本次任务有进展,记得更新 memory-bank/activeContext.md 和 progress.md。' 1>&2"
+          }
+        ]
+      }
+    ]
+  }
+}

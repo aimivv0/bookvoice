@@ -1,0 +1,73 @@
+# BookVoice 默认配置
+# 优先级: CLI 参数 > 环境变量 > 本文件 > 代码默认
+
+# ============================================================
+# LLM (见 ADR 0001: DeepSeek 主 / GLM 备 / Claude opt-in)
+# 三家都通过 Anthropic API 兼容层接入
+# ============================================================
+llm:
+  provider: deepseek          # deepseek | glm | claude
+  model: deepseek-chat        # deepseek-chat | glm-4-flash | claude-sonnet-4-6
+  temperature: 0.7
+  max_tokens: 4096
+  timeout_sec: 60
+  max_retries: 3
+
+# Anthropic 兼容端点 (provider 选择对应一项)
+llm_endpoints:
+  deepseek: https://api.deepseek.com/anthropic
+  glm: https://open.bigmodel.cn/api/anthropic
+  claude: https://api.anthropic.com
+
+# ============================================================
+# Layer 1: Parser
+# ============================================================
+parser:
+  max_file_size_mb: 100
+  mineru:
+    mode: pipeline            # pipeline (CPU 友好) | vlm (需 GPU)
+    use_gpu: false
+  encoding_fallback:           # TXT 编码探测顺序
+    - utf-8
+    - gbk
+    - gb18030
+
+# ============================================================
+# Layer 2: Analyzer
+# ============================================================
+analyzer:
+  mapreduce_threshold_words: 50000   # 超过启用 MapReduce
+  chunk_size_words: 8000
+  chunk_overlap_words: 200
+
+# ============================================================
+# Layer 3: Style Router
+# ============================================================
+style_router:
+  default_skill: analyst             # 类型识别失败时的兜底
+  confidence_threshold: 0.6
+
+# ============================================================
+# Layer 4: Script Generator
+# ============================================================
+script_generator:
+  duration_target_min: 30            # 目标音频时长 (15-60)
+  chinese_words_per_minute: 280      # 估算用,约 4.7 字/秒
+
+# ============================================================
+# Layer 5: TTS
+# ============================================================
+tts:
+  provider: edge
+  voice: zh-CN-YunyangNeural         # 主声 (见 ADR 0003)
+  rate: "+0%"
+  volume: "+0%"
+  pitch: "+0Hz"
+
+# ============================================================
+# 输出与缓存
+# ============================================================
+output:
+  format: mp3
+  default_dir: output
+  cache_dir: output/.cache           # 五层中间结果落盘,断点续传
