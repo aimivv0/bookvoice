@@ -11,7 +11,7 @@
 | 阶段 | 状态 | 备注 |
 |---|---|---|
 | **P0-5** 接入 aitk 框架 | ✅ 完成 |  |
-| **P1** MVP 开发 | 🔄 进行中 | P1-1 / P1-2 / P1-3 / P1-4 完成,剩 4 个 |
+| **P1** MVP 开发 | 🔄 进行中 | P1-1 ~ P1-6 完成,剩 P1-7 + P1-8 |
 | **P2** 完整版 | ⏳ | 五种 SKILL + Web UI + EPUB |
 | **P3** 增强部署 | ⏳ | Docker + SRT 字幕 + 优化 |
 
@@ -116,26 +116,67 @@
 **未验证**:**真实 PDF 经 mineru CLI 解析未跑过**(mineru 包未装,1-2GB 模型未下);但 mock 已覆盖完整调用链。装好 mineru + 1 个真实 PDF fixture 即可端到端验证。
 
 
+### P1-5 完成(2026-05-24)— Analyzer (Layer 2)
+
+- ✅ `core/analyzer.py`(~180 行)— `analyze(book, llm=None) → BookAnalysis`
+  - 短书(< 50k 字)走单次:全文 + 章节标题填 `prompts/analyzer.txt` → LLM
+  - 长书走"抽样截断":前几章塞满 ~22.5k 字 + 末章 ~7.5k 字 + 中间标 `[... 中间章节略 ...]`;MapReduce 完整版留 P2
+  - JSON 解析容错:剥 code fence(```json``` / 纯```)、剥前后多余文本(找 `{` `}` 边界)
+  - 字段校验:`book_type` 不在枚举回落 `general`;`confidence` clip 到 [0, 1];列表过滤非法值
+  - 异常:`AnalyzerError`
+- ✅ `tests/test_analyzer.py`(17 个测试,**全 mock LLM**):
+  - 短书正常路径 / 占位符填充 / 默认 title/author
+  - 长书抽样 + 末章保留 + prompt 字数压制
+  - JSON 容错:code fence / 纯```/ 前后文本
+  - book_type 兜底 / confidence clip 高低/非数字 / 缺失字段默认空 / key_chapters 过滤
+  - 错误:非 JSON / JSON 数组
+
+### P1-6 完成(2026-05-24)— Style Router + Script Generator (Layer 3 + 4)
+
+- ✅ `core/style_router.py`(~50 行)— `route(analysis) → SkillName`
+  - 字典映射:fiction→storyteller / business+science→analyst / practical+tech→teacher / philosophy→philosopher / history+biography→narrator / general→analyst
+  - `confidence < 0.6` 走默认 analyst,不调 LLM
+- ✅ `core/script_gen.py`(~180 行)— `generate(analysis, metadata, skill, duration_min, llm=None) → Script`
+  - `importlib.import_module("skills.<name>")` 动态加载 skill 模块取 `PROMPT_FILE`
+  - 占位符:title/author/type/summary/themes/insights/quotes/duration_min/target_words(=`duration × 280`)
+  - 列表用 `- xxx` bullets,空列表回落 `(无)`
+  - JSON 解析 → `ScriptSection` list;`emotion` 不在枚举回落 `neutral`;`pause_ms` clip [0, 2000]
+  - 时长估算:每段 char_count / 280 × 60 秒;脚本总时长 = 段时长 + pause
+  - 异常:`ScriptGenError`(未知 SKILL / 非 JSON / 缺 sections / 空 sections)
+- ✅ `skills/*.py` 五个简化为元数据常量:`SKILL_NAME` / `PROMPT_FILE` / `SECTION_TITLES`(七段标题元组)。**核心解读规则全部在 prompt 里**(AGENTS.md 5.2)
+- ✅ `tests/test_style_router.py`(14 个测试):8 种 book_type 各自映射 + 低置信度兜底 + 自定义阈值/默认
+- ✅ `tests/test_script_gen.py`(21 个测试,**全 mock LLM**):
+  - 5 种 skill 各自加载对应 prompt(spy prompt 首行特征字符串)
+  - 占位符填充全面 / 空列表兜底 / target_words 随 duration 缩放
+  - 7-section 构造 / duration_estimate 计算 / total_words 与总时长求和
+  - JSON 容错:code fence / 前后文本
+  - 字段校验:emotion 兜底 / pause clip / 空 text 段过滤 / 默认 title/author
+  - 错误:未知 SKILL / 非 JSON / 缺 sections / 全空过滤后空数组
+- ✅ Smoke test:移除 analyzer/style_router/script_gen 占位检查,只剩 `tts_engine.synthesize`
+
+**已验证**:`pytest` 全套 **120/120 通过**(smoke 6 + LLM 16 + prompts 28 + parser 18 + analyzer 17 + style_router 14 + script_gen 21)。
+**未验证**:**真实 LLM 调用未跑过**(用户尚未填 `.env` 里的 LLM key)。但 mock 覆盖了 5 种 skill prompt 加载 + 占位符填充 + JSON 容错 + 字段校验全部关键路径。装好 key 后即可端到端跑 PDF→脚本。
+
+
 ## 进行中 🔄
 
-(无,等待启动 P1-5 / P1-7)
+(无,等待启动 P1-7)
 
 ## 待办 ⏳
 
-### P1 MVP 剩余 4 个任务
+### P1 MVP 剩余 2 个任务
 
 | 任务 | 依赖 | 建议顺序 |
 |---|---|---|
-| [P1-5] Analyzer | P1-3 + P1-4 ✅ | **1**(现已解锁,可真跑 — 用户有 API key 时) |
-| [P1-7] TTS | P1-1 | **2**(独立,可随时做) |
-| [P1-6] Router + Script Gen | P1-2 + P1-4 + P1-5 | **3** |
-| [P1-8] CLI 端到端 | 前 4 个 | **4** |
+| [P1-7] TTS | P1-1 | **1**(独立,可立即开工) |
+| [P1-8] CLI 端到端 | 前面全部 | **2**(需真实 LLM key 验证) |
 
 ### Phase 2 / 3(展望)
 
 - 五种 SKILL 全部高质量
 - Gradio Web UI
 - EPUB 解析(license 兼容方案)
+- 长书 MapReduce 完整实现
 - 双人对话模式(可选)
 - 背景音乐混音
 - Docker 化
@@ -147,13 +188,14 @@
 - ⚠️ **MinerU 首次运行需联网下载 ~1-2GB 模型**: 需在 docs 与首次运行 UI 提示
 - ⚠️ **`mineru` 包名待 P1-3 时锁定**:requirements.txt 已注释占位
 - ⚠️ **Edge-TTS GPL-3 客户端**: 见 ADR 0005,仅外部调用不传染
+- ⚠️ **Analyzer 长书简化版**: 抽样可能丢中间章节关键信息;MapReduce 完整版留 P2 优化
 - ❓ **测试用书**: 至少 1 本小说 + 1 本商业书做基准,目前没现成测试集
 - ❓ **质量判定标准**: 怎么自动评估生成脚本"好不好"?目前只能人工
 
 ## 度量(当前)
 
-- BookVoice 文件数: **51**(原 49 + P1-3 新增 `core/parser.py` 重写 + `tests/test_parser.py`,小改 `test_smoke.py`)
-- 代码行数: **~1900**(脚手架 600 + LLM 400 + prompt 468 + parser 460)
-- 测试覆盖: **71 个测试**(smoke 9 + LLM 16 + prompts 28 + parser 18),全部通过
-- 测试用书: 0 真实书籍(全用 tmp_path 生成的 fixture)
-- 完成度估计: P1 ~50%(8 个完成 4 个,且都是核心层)
+- BookVoice 文件数: **54**(P1-5 + P1-6 新增 3 个测试文件,改动 9 个源文件)
+- 代码行数: **~2700**(脚手架 600 + LLM 400 + prompt 468 + parser 460 + analyzer 180 + style_router 50 + script_gen 180 + 测试 ~400)
+- 测试覆盖: **120 个测试**(smoke 6 + LLM 16 + prompts 28 + parser 18 + analyzer 17 + style_router 14 + script_gen 21),全部通过
+- 测试用书: 0 真实书籍(全用 tmp_path / mock LLM)
+- 完成度估计: P1 ~75%(8 个完成 6 个,剩 TTS + CLI 拼接)

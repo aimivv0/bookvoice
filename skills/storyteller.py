@@ -2,17 +2,13 @@
 
 适用 book_type: fiction
 解读结构: 钩子 → 背景 → 情节 → 人物 → 主题 → 金句 → 收获
-Prompt: prompts/storyteller.txt (P1-2)
+Prompt: prompts/storyteller.txt
 
-完整实现见 P1-6。
+按 AGENTS.md 5.2,本模块只暴露元数据常量,解读逻辑全部在 prompt 模板里,
+调度逻辑在 core/script_gen.py。
 """
 from __future__ import annotations
 
-from core.schemas import BookAnalysis, Script
-
 SKILL_NAME = "storyteller"
-
-
-def generate(analysis: BookAnalysis, duration_min: int) -> Script:
-    """以 Storyteller 风格生成 Script。"""
-    raise NotImplementedError(f"SKILL '{SKILL_NAME}' 将在 P1-6 实现")
+PROMPT_FILE = "storyteller.txt"
+SECTION_TITLES = ("钩子", "背景", "情节", "人物", "主题", "金句", "收获")

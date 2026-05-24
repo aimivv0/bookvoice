@@ -58,10 +58,10 @@ def test_schemas_dataclasses() -> None:
 @pytest.mark.parametrize(
     "module_path,callable_name",
     [
-        # core.parser.parse 已在 P1-3 实现,从占位测试中移除
-        ("core.analyzer", "analyze"),
-        ("core.style_router", "route"),
-        ("core.script_gen", "generate"),
+        # P1-3 已实现 core.parser.parse
+        # P1-5 已实现 core.analyzer.analyze
+        # P1-6 已实现 core.style_router.route 与 core.script_gen.generate
+        # 剩 core.tts_engine.synthesize 待 P1-7
         ("core.tts_engine", "synthesize"),
     ],
 )
