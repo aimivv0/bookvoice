@@ -9,43 +9,49 @@
 
 ## 现在在做什么
 
-✅ **P1-5 Analyzer + P1-6 Style Router & Script Generator 完成**(Layer 2 / 3 / 4)。
+✅ **P1 MVP 已全部完成 🎉**。五层 Pipeline 全部实现,CLI 端到端真实跑通。
 
-- ✅ `core/analyzer.py`(~180 行):
-  - `analyze(book, llm=None) → BookAnalysis`,默认按环境变量构造 LLM
-  - 短书(< 50k 字)走单次:全文 + 章节标题填 `prompts/analyzer.txt`
-  - 长书走"抽样截断":前几章塞满 ~22.5k 字配额 + 末章保留 ~7.5k 字 + 中间标 `[... 中间章节略 ...]`,MapReduce 完整版留 P2
-  - JSON 解析:容错 code fence(```json``` / 纯```)+ 前后多余文本(找 `{` `}` 边界)
-  - 字段校验:`book_type` 不在枚举 → `general`;`confidence` clip 到 [0, 1];列表过滤非法值
-  - 异常:`AnalyzerError`
-- ✅ `core/style_router.py`(~50 行):
-  - `route(analysis, *, default_skill, confidence_threshold) → SkillName`
-  - 字典映射:fiction→storyteller / business+science→analyst / practical+tech→teacher / philosophy→philosopher / history+biography→narrator / general→analyst
-  - `confidence < 0.6` 走默认 analyst
-  - 不调 LLM
-- ✅ `core/script_gen.py`(~180 行):
-  - `generate(analysis, metadata, skill, duration_min, llm=None) → Script`
-  - 按 skill 名 `importlib.import_module("skills.<name>")` 取 `PROMPT_FILE`
-  - 占位符填充:title/author/type/summary/themes/insights/quotes/duration_min/target_words(=`duration × 280`)
-  - 列表用 `- xxx` bullets,空列表回落 `(无)`
-  - JSON 解析 → `ScriptSection` list;`emotion` 不在枚举 → `neutral`;`pause_ms` clip 到 [0, 2000]
-  - 时长估算:每段 char_count / 280 × 60 秒;脚本总时长 = 段时长之和 + pause 之和
-  - 异常:`ScriptGenError`
-- ✅ `skills/*.py` 五个简化为元数据常量:`SKILL_NAME` / `PROMPT_FILE` / `SECTION_TITLES`(七段标题元组)
-- ✅ 新增 `tests/test_analyzer.py` 17 + `tests/test_style_router.py` 14 + `tests/test_script_gen.py` 21,**全 mock LLM**
-- ✅ Smoke test:从占位检查移除 analyzer/style_router/script_gen,只剩 `tts_engine.synthesize`
+### P1 八个任务完成清单
+- ✅ P1-1 脚手架(24 文件)
+- ✅ P1-2 五种 SKILL prompt 模板(468 行)
+- ✅ P1-3 Parser(TXT/DOCX/MD 真跑通,PDF 走 mineru CLI mock 验证)
+- ✅ P1-4 LLM 抽象层(支持 anthropic + openai 双协议)
+- ✅ P1-5 Analyzer(短书单次,长书抽样截断)
+- ✅ P1-6 Style Router + Script Generator
+- ✅ P1-7 TTS Engine(Edge-TTS + pydub,真合成出 MP3)
+- ✅ P1-8 CLI 端到端(click + rich + dotenv + 友好错误)
 
-**验证**:`pytest` 全套 **120/120 通过**(smoke 6 + LLM 16 + prompts 28 + parser 18 + analyzer 17 + style_router 14 + script_gen 21)。
-**未验证**:**真实 LLM 调用未跑过**(用户 `.env` 没填 key)。但 mock 测试覆盖:5 种 skill 加载 + 占位符填充 + JSON 容错 + 字段校验 + 异常路径。装好 key 即可端到端跑 PDF→脚本。
+### 加分项(非 P1 列表内但已做)
+- ✅ Custom Provider 支持 OpenAI 兼容中转站(ADR 0006)
+- ✅ Windows 系统代理坑修复(`httpx.Client(trust_env=False)`)
+- ✅ `scripts/dryrun.py` 端到端验证工具(mini 假书 → 全链路)
 
-## 下一步(立即要做的)
+### 当前能力
+```bash
+# 任意 TXT/MD/DOCX,出 MP3
+python cli.py -i 你的书.txt -o out.mp3 --duration 30
+# 只产脚本,不合成
+python cli.py -i 你的书.txt -o script.json --no-tts
+# 显式 SKILL 或换 voice
+python cli.py -i 你的书.txt -o out.mp3 --skill philosopher --voice zh-CN-XiaoxiaoNeural
+```
 
-P1-5 + P1-6 完成,剩 2 个 P1 任务:
+### 真实验证(已跑过)
+- **dryrun + TTS**:deepseek-v3.2 via 中转站 + Edge-TTS YunyangNeural → 4.3 分钟 MP3(85.8s 总耗时)
+- **CLI 真实端到端**(--no-tts):demo_book.txt 352 字 → 4625 字脚本(目标 4200,+10% 误差),128.2s
 
-- **P1-7 TTS**(独立,推荐先做)— Edge-TTS 合成 MP3,与 Script 接入。**不依赖其他层**,可立即开工
-- **P1-8 CLI 端到端** — 串起 Parser → Analyzer → Router → ScriptGen → TTS,需要真实 LLM API key 才能完整验证
+## 下一步(等用户回来决定)
 
-激进路线:P1-7 完成后,只剩 P1-8 端到端拼接。**用户提供 LLM key 后**可跑通真实书籍 → MP3。
+**P1 收官,等用户反馈决定 Phase 2 方向**。候选(按用户实际反馈排序):
+
+1. **TTS 升级**(用户已反馈"声音不自然") — 接入字节豆包 Seed-TTS 2.0 / 阿里 Qwen3-TTS,**需要用户额外注册一个 TTS 服务的 key**(豆包用火山引擎控制台,Qwen3-TTS 用阿里百炼控制台);代码侧:加 TTS 抽象层 + provider 实现 + tests + ADR。预计 2-3 小时
+2. **Prompt 字数控制强化** — 短脚本(2-3 分钟)生成时超标 100%,长脚本(15 分钟)+10% 可接受。改 prompt 硬约束 + max_tokens 收紧
+3. **真实 PDF 端到端验证** — MinerU 还没真跑过(用户没装),装 mineru + 跑一本真实小 PDF
+4. **EPUB 支持** — 自实现 EPUB → text(避开 ebooklib AGPL),P2 候选
+5. **Gradio Web UI** — 非命令行用户友好
+6. **长书 MapReduce 完整实现**(当前 Analyzer 是简化抽样版)
+
+**当下最推荐**:让用户拿一本他真感兴趣的真实书跑一次,听一耳朵,**最大痛点决定下一站**(很可能是 TTS 升级)。
 
 ## 活跃的关键决策(已 settle)
 
