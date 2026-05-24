@@ -53,6 +53,28 @@ def _script_to_dict(script: Script) -> dict:
     return asdict(script)
 
 
+def _refresh_voices(provider_name: str) -> gr.Dropdown:
+    """切换 TTS provider 时,刷新 voice 下拉的 choices + value(决策 4)。
+
+    返回 `gr.Dropdown(...)` — Gradio 5.x 推荐用法:在事件回调里返回新
+    构造的组件以替代原组件配置。
+    """
+    cfg = TTS_PROVIDERS[provider_name]
+    return gr.Dropdown(
+        choices=list(cfg.available_voices),
+        value=cfg.default_voice,
+    )
+
+
+def _cosyvoice_key_missing(tts_provider: str, tts_api_key: str) -> bool:
+    """CosyVoice 必须有 SILICONFLOW key — UI 留空 + env 也无 → True。"""
+    if tts_provider != "cosyvoice":
+        return False
+    if (tts_api_key or "").strip():
+        return False
+    return not os.getenv("SILICONFLOW_API_KEY")
+
+
 def generate(
     file: str | None,
     tts_provider: str,
@@ -90,6 +112,13 @@ def generate(
         return None, None, None, (
             f"❌ 文件过大({size_bytes / 1024 / 1024:.1f} MB),"
             f"上限 {MAX_FILE_SIZE_MB} MB"
+        )
+
+    # ---- TTS provider key 校验(EARS 10):CosyVoice 需 SILICONFLOW key ----
+    if not no_tts and _cosyvoice_key_missing(tts_provider, tts_api_key):
+        return None, None, None, (
+            "❌ CosyVoice 需要 SiliconFlow API key,"
+            "请在下方 'API keys' 折叠面板输入,或在 .env 中配置 SILICONFLOW_API_KEY"
         )
 
     # ---- 构造临时输出路径 ----
@@ -210,7 +239,14 @@ def build_ui() -> gr.Blocks:
                 with gr.Accordion("Script JSON", open=False):
                     json_out = gr.JSON()
 
-        # T7 接 tts_provider.change(voice 联动),T8 加 progress
+        # T7:切 TTS provider 时刷新 voice 下拉(决策 4)
+        tts_provider.change(
+            _refresh_voices,
+            inputs=tts_provider,
+            outputs=tts_voice,
+        )
+
+        # T8 加 progress / T9-T10 加错误处理与 fallback
         submit_btn.click(
             generate,
             inputs=[

@@ -255,7 +255,7 @@ def test_generate_builds_pipeline_request_from_ui_inputs(
             llm_provider="glm",
             skill="teacher",
             duration_min=45,
-            llm_api_key="", tts_api_key="", no_tts=False,
+            llm_api_key="", tts_api_key="dummy", no_tts=False,
         )
 
     req: PipelineRequest = captured["req"]
@@ -264,3 +264,124 @@ def test_generate_builds_pipeline_request_from_ui_inputs(
     assert req.llm_provider == "glm"
     assert req.skill == "teacher"
     assert req.duration_min == 45
+
+
+# ---------------------------------------------------------------------------
+# T7: provider / voice 联动 + cosyvoice key 校验
+# ---------------------------------------------------------------------------
+
+def test_refresh_voices_for_edge_returns_5_voices():
+    """切到 edge → voice 下拉 5 项,默认 YunyangNeural。"""
+    dd = web._refresh_voices("edge")
+    assert isinstance(dd, gr.Dropdown)
+    # gr.Dropdown 的 constructor_args 存初始化参数,这里直接看属性
+    # Gradio 5.x:choices 可能是 list[(label, value)] 或 list[str],统一抽 value
+    raw = dd.choices
+    values = [c[1] if isinstance(c, tuple) else c for c in raw]
+    assert len(values) == 5
+    assert "zh-CN-YunyangNeural" in values
+    assert dd.value == "zh-CN-YunyangNeural"
+
+
+def test_refresh_voices_for_cosyvoice_returns_8_voices():
+    """切到 cosyvoice → voice 下拉 8 项,默认 alex。"""
+    dd = web._refresh_voices("cosyvoice")
+    raw = dd.choices
+    values = [c[1] if isinstance(c, tuple) else c for c in raw]
+    assert len(values) == 8
+    assert "FunAudioLLM/CosyVoice2-0.5B:alex" in values
+    assert dd.value == "FunAudioLLM/CosyVoice2-0.5B:alex"
+
+
+def test_generate_rejects_cosyvoice_without_key(upload_file, monkeypatch):
+    """cosyvoice + 留空 key + env 无 SILICONFLOW_API_KEY → 友好错误,无调用 pipeline。"""
+    monkeypatch.delenv("SILICONFLOW_API_KEY", raising=False)
+
+    with patch("web.pipeline_mod.run") as m_run:
+        audio, dl, sc, err = web.generate(
+            file=upload_file,
+            tts_provider="cosyvoice",
+            tts_voice="FunAudioLLM/CosyVoice2-0.5B:alex",
+            llm_provider="deepseek", skill="auto", duration_min=30,
+            llm_api_key="", tts_api_key="", no_tts=False,
+        )
+
+    assert audio is None and dl is None and sc is None
+    assert "CosyVoice" in err and "SiliconFlow" in err
+    m_run.assert_not_called()  # 校验失败时不该跑 pipeline
+
+
+def test_generate_cosyvoice_with_ui_key_passes_through(
+    upload_file, sample_book, sample_analysis, sample_script, monkeypatch
+):
+    """cosyvoice + UI 输入 key → 校验通过,key 透传给 PipelineRequest。"""
+    monkeypatch.delenv("SILICONFLOW_API_KEY", raising=False)
+    captured = {}
+
+    def _spy(request):
+        captured["req"] = request
+        yield from _make_pipeline_run(
+            sample_book, sample_analysis, sample_script
+        )(request)
+
+    with patch("web.pipeline_mod.run", side_effect=_spy):
+        audio, dl, sc, err = web.generate(
+            file=upload_file,
+            tts_provider="cosyvoice",
+            tts_voice="FunAudioLLM/CosyVoice2-0.5B:alex",
+            llm_provider="deepseek", skill="auto", duration_min=30,
+            llm_api_key="", tts_api_key="sk-cosy-xxx", no_tts=False,
+        )
+
+    assert err == ""
+    assert captured["req"].tts_api_key == "sk-cosy-xxx"
+
+
+def test_generate_empty_api_keys_become_none(
+    upload_file, sample_book, sample_analysis, sample_script
+):
+    """留空 / 仅空格 → PipelineRequest 收到 None,触发 .env 回退。"""
+    captured = {}
+
+    def _spy(request):
+        captured["req"] = request
+        yield from _make_pipeline_run(
+            sample_book, sample_analysis, sample_script
+        )(request)
+
+    with patch("web.pipeline_mod.run", side_effect=_spy):
+        web.generate(
+            file=upload_file,
+            tts_provider="edge",  # edge 不需 key
+            tts_voice="zh-CN-YunyangNeural",
+            llm_provider="deepseek", skill="auto", duration_min=30,
+            llm_api_key="   ", tts_api_key="", no_tts=False,
+        )
+
+    assert captured["req"].llm_api_key is None
+    assert captured["req"].tts_api_key is None
+
+
+def test_generate_explicit_api_keys_pass_through(
+    upload_file, sample_book, sample_analysis, sample_script
+):
+    """显式非空 key → 透传(不当空处理)。"""
+    captured = {}
+
+    def _spy(request):
+        captured["req"] = request
+        yield from _make_pipeline_run(
+            sample_book, sample_analysis, sample_script
+        )(request)
+
+    with patch("web.pipeline_mod.run", side_effect=_spy):
+        web.generate(
+            file=upload_file,
+            tts_provider="edge", tts_voice="zh-CN-YunyangNeural",
+            llm_provider="deepseek", skill="auto", duration_min=30,
+            llm_api_key="sk-llm-yyy", tts_api_key="sk-tts-zzz", no_tts=False,
+        )
+
+    assert captured["req"].llm_api_key == "sk-llm-yyy"
+    assert captured["req"].tts_api_key == "sk-tts-zzz"
+
