@@ -12,11 +12,52 @@
 |---|---|---|
 | **P0-5** 接入 aitk 框架 | ✅ 完成 |  |
 | **P1** MVP 开发 | ✅ **完成** | 五层 Pipeline + CLI 端到端跑通,150/150 测试通过 |
-| **P2-1** TTS 多 provider 抽象层 | 🏗️ **design 完成** | requirements ✅ / design ✅ / ADR 0007 ✅ / tasks ⏳ / 实现 ⏳ |
-| **P2** 完整版(其他) | ⏳ | 五种 SKILL 调优 + Web UI + EPUB + Prompt 字数强化 |
+| **P2-TTS-1** tts-multi-provider | ✅ **代码闭环** | 198 测试 + 1 live deselected;T10 真实试听等用户拿 SiliconFlow key |
+| **P2** 完整版(其他) | ⏳ | TTS 配置 UI 控制台 + Prompt 字数 + EPUB + 长书 MapReduce |
 | **P3** 增强部署 | ⏳ | Docker + SRT 字幕 + 优化 |
 
 ## 已完成 ✅
+
+### tts-multi-provider 完成(2026-05-24)— P2-TTS-1 代码闭环 🎉
+
+10 个 commit(`83e5da2` spec/ADR + 9 个 code commit),五层 Pipeline 的 Layer 5 升级为多 provider 抽象。
+
+- ✅ **spec + ADR**(`83e5da2`):
+  - `specs/tts-multi-provider/requirements.md`(Approved):19 条 EARS 验收 + 8 条边界
+  - `specs/tts-multi-provider/design.md`(Approved):架构图 + 5 文件模块拆分 + 8 个关键决策 + 6 个已知风险
+  - `specs/tts-multi-provider/tasks.md`(Approved):12 task 拆分
+  - `decisions/0007-tts-multi-provider.md`(Accepted):provider 选 CosyVoice 2;架构选 B+C(PROVIDERS 表 + Provider 类 + Protocol)
+- ✅ **`core/tts_providers/` 子包**(T1-T5,4 文件):
+  - `__init__.py`(T2 `5693e87`):`TTSProviderConfig` 数据类 + `PROVIDERS` 表(edge + cosyvoice)+ `DEFAULT_PROVIDER = "cosyvoice"`
+  - `base.py`(T3 `0dbc7b2`):`TTSProvider` Protocol(@runtime_checkable)+ `TTSError`/`TTSConfigError`/`FFmpegNotFoundError` 异常体系 + `get_retryable_exceptions(protocol)` 工厂
+  - `edge.py`(T4 `733205c`):`EdgeProvider` 类(P1 `_synthesize_section` + `_edge_tts_save` 逻辑迁过来,单一职责)
+  - `cosyvoice.py`(T5 `f09e517`):`CosyVoiceProvider` 类。openai SDK + `httpx.Client(trust_env=False)`(沿用 P1 Windows 代理坑修复模式)+ `with_streaming_response.create` + `stream_to_file`
+- ✅ **`core/tts_engine.py` 重构**(T6a `99ee9c4`,110 → 280 行):
+  - 新签名:`synthesize(script, output_path, *, provider=None, voice=None, api_key=None, base_url=None, max_retries=3, timeout_sec=120.0)`
+  - `_resolve_provider` / `_resolve_voice` / `_resolve_api_key` / `_resolve_base_url`(与 `core/llm.py` 同构)
+  - `_maybe_fallback_to_edge`:**隐式默认 cosyvoice + 缺 key → 静默 fallback edge + stderr warning**;**显式指定 cosyvoice + 缺 key → 抛 TTSConfigError**
+  - tenacity 顶层 retry(stop=3, wait=1→4→16),错误包装含 provider 名 + 段号
+  - **保留** `DEFAULT_VOICE` / `TTSError` / `FFmpegNotFoundError` 向后兼容 import
+- ✅ **CLI 升级**(T7 `5361551`):`cli.py` 加 `--tts-provider [cosyvoice|edge]` + `--voice` 默认从 `DEFAULT_VOICE` 改为 `None`(让 synthesize 内 resolve)
+- ✅ **配置**(T8 `790b1df`):`.env.example` 加 `SILICONFLOW_API_KEY` / `SILICONFLOW_BASE_URL` / `BOOKVOICE_TTS_PROVIDER` 注释块;`config.yaml` `tts.provider` 加 cosyvoice + 注释说明 yaml 字段当前未被代码读(P1 遗留,留 future)
+- ✅ **集成测试占位**(T9 `96caf41`):`tests/integration/test_tts_cosyvoice_live.py` 用 `pytest.mark.live` + `skipif SILICONFLOW_API_KEY` 不在;`pyproject.toml` 加 `addopts = "-ra --strict-markers -m 'not live'"` 与 markers 注册。默认 `pytest` 排除 live,`pytest -m live` 触发真实调用
+- ✅ **测试**:`pytest` 全套 **198 个通过 + 1 deselected**(150 P1 + 48 新)
+  - `test_tts_providers_config.py` 7 / `test_tts_providers_base.py` 9
+  - `test_edge_provider.py` 5 / `test_cosyvoice_provider.py` 7
+  - `test_tts_engine.py` 重写到 25(P1 8 个全保留 + 17 新)
+  - `test_cli.py` 加 3(共 15)
+  - `tests/integration/test_tts_cosyvoice_live.py` 1(deselected)
+
+**已验证**:
+- mock 测试全过(150→198 + 1 live deselected)
+- 向后兼容:`from core.tts_engine import TTSError, FFmpegNotFoundError, DEFAULT_VOICE, synthesize` 全部 OK
+- `python cli.py --help` 显示新 `--tts-provider` 选项
+
+**未验证**:
+- **真实 cosyvoice 调用(T10 待做)**:用户尝试注册 SiliconFlow 遇邮箱问题(.xyz/Gmail 不被接受),建议改手机号/QQ/163 注册或微信扫码。拿到 key 后:`python cli.py -i tests/fixtures/demo_book.txt -o output/cosyvoice_smoke.mp3 --tts-provider cosyvoice --duration 15` + edge 版对比,听一耳朵
+- CosyVoice 中文音色实际听感(design 风险 1)
+- MP3 帧边界 click 噪音(design 风险 2)
+- `with_streaming_response` 在 SiliconFlow 端的兼容性(design 风险 6)
 
 ### 历史(2026-05-23 之前)
 
@@ -261,15 +302,16 @@
 
 **✅ 全部完成**(8/8)。`python cli.py -i book.txt -o out.mp3` 端到端跑通。
 
-### Phase 2 候选(按用户反馈排优先级)
+### Phase 2 候选(按用户最新反馈排优先级)
 
-- **TTS 升级**(用户首要痛点):接入字节豆包 Seed-TTS 2.0 / 阿里 Qwen3-TTS,TTS 抽象层 + 多 provider
-- **Prompt 字数控制强化**:短脚本超标 100%,长脚本 +10%
+- **TTS 配置 UI 控制台**(用户 2026-05-24 新提出):让用户在 UI 自选 TTS provider / voice,支持免费 + 收费混合配置。形态待定(Gradio Web UI / CLI 子命令 / 偏好文件),需走 spec 流程。原"Gradio Web UI"候选并入此 feature
+- **TTS 升级 P2**(可选):接豆包 Seed-TTS 2.0 / Qwen3-TTS。本 feature 抽象层已开好扩展点,加新 provider = 新建一个 `core/tts_providers/<name>.py` + PROVIDERS 表加一行
+- **Prompt 字数控制强化**:短脚本超标 100%,长脚本 +10%(可接受)
 - **真实 PDF 端到端验证**(MinerU 未跑真实大书)
 - **EPUB 解析**(自实现 EPUB → text,避开 AGPL)
-- **Gradio Web UI**(非技术用户友好)
 - **长书 MapReduce 完整实现**(当前 Analyzer 抽样截断)
-- **emotion → SSML 映射**(TTS 富表现)
+- **emotion → CosyVoice 情感参数映射**(CosyVoice 2 据说支持 `<|endofprompt|>` 控制情感,本 feature 显式未做)
+- **config.yaml 真正生效**:当前 cli.py 不读 yaml(P1 遗留),可能并入 UI 控制台 feature 一起做
 
 ### Phase 3(展望)
 
@@ -290,9 +332,9 @@
 
 ## 度量(当前)
 
-- BookVoice 文件数: **60**(P1-8 新增 `cli.py` 重写 + `tests/test_cli.py` + `tests/fixtures/demo_book.txt`)
-- 代码行数: **~3700**(脚手架 600 + LLM ~340 + prompt 468 + parser 460 + analyzer 180 + style_router 50 + script_gen 180 + tts 110 + cli 250 + 测试 ~900 + dryrun 180)
-- 测试覆盖: **150 个测试**(smoke 6 + LLM 26 + prompts 28 + parser 18 + analyzer 17 + style_router 14 + script_gen 21 + tts 8 + cli 12),全部通过
+- BookVoice 文件数: **65**(P2-TTS-1 新增 `core/tts_providers/{__init__,base,edge,cosyvoice}.py` + 4 个 provider 测试文件 + `tests/integration/{__init__,test_tts_cosyvoice_live}.py` + spec 三文件 + ADR 0007)
+- 代码行数: **~4500**(P1 ~3700 + tts_providers ~250 + tts_engine 重写 +170 + tts 4 个测试文件 ~400)
+- 测试覆盖: **198 个测试 + 1 deselected**(P1 150 + tts_providers_config 7 + tts_providers_base 9 + edge_provider 5 + cosyvoice_provider 7 + tts_engine 重写到 25(+17) + cli +3 + integration live 1 deselected)
 - 测试用书: 1 真实 mini 假书(`tests/fixtures/demo_book.txt`,352 字)
-- **真实链路验证**: ✅ deepseek-v3.2 + Edge-TTS 端到端 4.3 分钟 MP3;CLI 真实跑通(--no-tts 模式 128.2s)
-- 完成度估计: **P1 100%**(8/8 完成)
+- **真实链路验证**: ✅ deepseek-v3.2 + Edge-TTS 端到端 4.3 分钟 MP3;CLI 真实跑通(--no-tts 模式 128.2s);**CosyVoice 真实调用待 T10**
+- 完成度估计: **P1 100%**(8/8);**P2-TTS-1 代码 100% + 真实试听 0%**(T10 等用户)

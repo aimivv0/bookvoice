@@ -25,7 +25,7 @@ T4 与 T5 是兄弟(都依赖 T3),可并行。T6 拆为 T6a(主重构 + 核心�
 
 ### 准备阶段
 
-- [ ] **T1**: 创建 `core/tts_providers/` 子包骨架
+- [x] **T1**: 创建 `core/tts_providers/` 子包骨架
   - 描述: 新建目录 `core/tts_providers/`,加 `__init__.py`(空 + 包级 docstring 标注职责)。**不导出任何符号**,仅占位。
   - 验收:
     - `python -c "import core.tts_providers"` 不报错
@@ -35,7 +35,7 @@ T4 与 T5 是兄弟(都依赖 T3),可并行。T6 拆为 T6a(主重构 + 核心�
   - 角色: developer
   - Commit 建议: `chore(tts): 创建 core/tts_providers/ 子包骨架`
 
-- [ ] **T2**: 写 `core/tts_providers/__init__.py` 完整内容
+- [x] **T2**: 写 `core/tts_providers/__init__.py` 完整内容
   - 描述:
     - 定义 `TTSProtocol = Literal["edge", "openai_compat"]`
     - 定义 `@dataclass(frozen=True) TTSProviderConfig`(字段:name / protocol / base_url / api_key_env / base_url_env / default_voice / default_model / response_format / needs_api_key,按 design 第 2 节)
@@ -58,7 +58,7 @@ T4 与 T5 是兄弟(都依赖 T3),可并行。T6 拆为 T6a(主重构 + 核心�
 
 ### Provider 实现
 
-- [ ] **T3**: 写 `core/tts_providers/base.py` — Protocol + 异常体系 + retry 工厂
+- [x] **T3**: 写 `core/tts_providers/base.py` — Protocol + 异常体系 + retry 工厂
   - 描述:
     - 定义 `@runtime_checkable class TTSProvider(Protocol)`,含 `name: str` 属性与 `synthesize_section(self, text: str, voice: str, output_file: Path) -> None` 方法
     - 把 `TTSError` / `FFmpegNotFoundError` 从 `core/tts_engine.py` 迁过来(原文件后续在 T6a 引用而非定义);新增 `TTSConfigError(TTSError)`
@@ -79,7 +79,7 @@ T4 与 T5 是兄弟(都依赖 T3),可并行。T6 拆为 T6a(主重构 + 核心�
   - 角色: developer
   - Commit 建议: `feat(tts): 加 TTSProvider Protocol 与异常体系`
 
-- [ ] **T4**: 写 `core/tts_providers/edge.py` — `EdgeProvider` 类(P1 逻辑迁移)
+- [x] **T4**: 写 `core/tts_providers/edge.py` — `EdgeProvider` 类(P1 逻辑迁移)
   - 描述:
     - 新建 `EdgeProvider` 类,`name = "edge"`,实现 `synthesize_section(text, voice, output_file)`
     - 内部把 P1 `tts_engine._synthesize_section` 中的 edge-tts 调用 + `_edge_tts_save` 合并 — `asyncio.run(self._save(text, voice, output_file))`,`_save` 内 `edge_tts.Communicate(text, voice).save(str(output_file))`
@@ -99,7 +99,7 @@ T4 与 T5 是兄弟(都依赖 T3),可并行。T6 拆为 T6a(主重构 + 核心�
   - 角色: developer
   - Commit 建议: `feat(tts): 加 EdgeProvider(P1 edge-tts 逻辑迁移)`
 
-- [ ] **T5**: 写 `core/tts_providers/cosyvoice.py` — `CosyVoiceProvider` 类
+- [x] **T5**: 写 `core/tts_providers/cosyvoice.py` — `CosyVoiceProvider` 类
   - 描述:
     - 新建 `CosyVoiceProvider` 类,`name = "cosyvoice"`
     - `__init__(*, api_key, base_url, model, timeout_sec)`:
@@ -126,7 +126,7 @@ T4 与 T5 是兄弟(都依赖 T3),可并行。T6 拆为 T6a(主重构 + 核心�
 
 ### 顶层重构
 
-- [ ] **T6a**: 重构 `core/tts_engine.py` — 抽象层 + 配置解析 + provider 工厂 + retry + fallback
+- [x] **T6a**: 重构 `core/tts_engine.py` — 抽象层 + 配置解析 + provider 工厂 + retry + fallback
   - 描述:
     - 重写 `core/tts_engine.py`(保留 module docstring,更新说明)
     - 顶部 `from core.tts_providers import PROVIDERS, DEFAULT_PROVIDER, TTSProviderConfig`,`from core.tts_providers.base import TTSError, TTSConfigError, FFmpegNotFoundError, TTSProvider, get_retryable_exceptions`(P1 旧异常类**改为 re-export**,确保 `from core.tts_engine import TTSError` 等向后兼容)
@@ -181,7 +181,7 @@ T4 与 T5 是兄弟(都依赖 T3),可并行。T6 拆为 T6a(主重构 + 核心�
   - 角色: developer
   - Commit 建议: `refactor(tts): 顶层抽象 + provider 工厂 + retry + fallback`
 
-- [ ] **T6b**: P1 回归验证 + 收尾
+- [x] **T6b**: P1 回归验证 + 收尾
   - 描述:
     - 跑全套测试,核对 P1 现有 150 测试不破坏
     - 跑 `python cli.py -i tests/fixtures/demo_book.txt -o output/regression.json --no-tts --duration 15`(不调真实 TTS,只验 import 链与 CLI 不 break)
@@ -197,7 +197,7 @@ T4 与 T5 是兄弟(都依赖 T3),可并行。T6 拆为 T6a(主重构 + 核心�
 
 ### 业务侧适配
 
-- [ ] **T7**: `cli.py` 加 `--tts-provider` 选项与 provider/voice 输出
+- [x] **T7**: `cli.py` 加 `--tts-provider` 选项与 provider/voice 输出
   - 描述:
     - 加 `@click.option("--tts-provider", type=click.Choice(["cosyvoice", "edge"]), default=None, help="TTS provider。默认读 BOOKVOICE_TTS_PROVIDER 环境变量,再 fallback cosyvoice(无 SILICONFLOW_API_KEY 时自动 fallback edge)。")`
     - main() 增加 `tts_provider: str | None` 参数
@@ -217,7 +217,7 @@ T4 与 T5 是兄弟(都依赖 T3),可并行。T6 拆为 T6a(主重构 + 核心�
   - 角色: developer
   - Commit 建议: `feat(cli): 加 --tts-provider 选项`
 
-- [ ] **T8**: 更新 `.env.example` 与 `config.yaml`
+- [x] **T8**: 更新 `.env.example` 与 `config.yaml`
   - 描述:
     - `.env.example` 新增注释块(放在 LLM 配置块下):
       ```
@@ -275,7 +275,7 @@ T4 与 T5 是兄弟(都依赖 T3),可并行。T6 拆为 T6a(主重构 + 核心�
 
 ### 收尾
 
-- [ ] **T11**: 更新 `memory-bank/activeContext.md` 与 `progress.md`
+- [x] **T11**: 更新 `memory-bank/activeContext.md` 与 `progress.md`
   - 描述:
     - `activeContext.md`:
       - 顶部「当前阶段」改为 P2 第一个 feature 完成状态
@@ -311,27 +311,32 @@ T4 与 T5 是兄弟(都依赖 T3),可并行。T6 拆为 T6a(主重构 + 核心�
 
 ## 当前进度
 
-**完成**: 无
-**进行中**: T1(本任务清单刚写完,等 orchestrator 决定派 developer 开工)
-**阻塞**: 无
+**完成**: T1, T2, T3, T4, T5, T6a, T6b, T7, T8, T9, T11(11/12,代码 + 文档闭环)
+**进行中**: 无
+**阻塞**: T10 + T12 — T10 等用户拿 SiliconFlow API key 后真实试听,T12 依赖 T10 完成才能 flip Status 到 Done
+
+**当前可工作的命令**:
+```bash
+python cli.py -i tests/fixtures/demo_book.txt -o output/cosyvoice_smoke.mp3 --tts-provider cosyvoice --duration 15
+```
+需先在 `.env` 写 `SILICONFLOW_API_KEY=sk-xxx`(注册地址 https://siliconflow.cn,新人 14 元免费额度)。无 key 时默认 cosyvoice 会静默 fallback edge + stderr 警告。
 
 ## 关联 commit
 
-(完成后填入)
-
-- T1 完成: <commit hash>
-- T2 完成: <commit hash>
-- T3 完成: <commit hash>
-- T4 完成: <commit hash>
-- T5 完成: <commit hash>
-- T6a 完成: <commit hash>
-- T6b 完成: <commit hash>(可与 T6a 合并)
-- T7 完成: <commit hash>
-- T8 完成: <commit hash>
-- T9 完成: <commit hash>
-- T10 完成: (无代码)
-- T11 完成: <commit hash>
-- T12 完成: <commit hash>
+- T1 完成: `506ae06` chore(tts): 创建 core/tts_providers/ 子包骨架
+- T2 完成: `5693e87` feat(tts): 加 TTSProviderConfig 与 PROVIDERS 配置表
+- T3 完成: `0dbc7b2` feat(tts): 加 TTSProvider Protocol 与异常体系
+- spec/ADR commit: `83e5da2` docs(tts): tts-multi-provider spec + ADR 0007
+- T4 完成: `733205c` feat(tts): 加 EdgeProvider(P1 edge-tts 逻辑迁移)
+- T5 完成: `f09e517` feat(tts): 加 CosyVoiceProvider(SiliconFlow OpenAI 兼容)
+- T6a 完成: `99ee9c4` refactor(tts): 顶层抽象 + provider 工厂 + retry + fallback
+- T6b 完成: (验证 only,无独立 commit;合入 T6a)
+- T7 完成: `5361551` feat(cli): 加 --tts-provider 选项 + --voice 默认改 None
+- T8 完成: `790b1df` docs(tts): .env.example + config.yaml 加 cosyvoice provider 配置
+- T9 完成: `96caf41` test(tts): 加 cosyvoice 集成测试占位(@pytest.mark.live)
+- T10 完成: (等用户)
+- T11 完成: (本提交;memory-bank 两文件 + tasks.md 勾选)
+- T12 完成: (等 T10)
 
 ---
 
