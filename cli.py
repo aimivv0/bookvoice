@@ -10,7 +10,8 @@
     python cli.py -i book.txt -o out.mp3 --provider custom     # 走中转站
 
 LLM provider 默认读 BOOKVOICE_LLM_PROVIDER 环境变量(.env);
-TTS voice 默认 zh-CN-YunyangNeural,可 --voice 覆盖。
+TTS provider 默认读 BOOKVOICE_TTS_PROVIDER 环境变量(fallback cosyvoice);
+TTS voice 默认按 provider 自动选(edge: zh-CN-YunyangNeural;cosyvoice: FunAudioLLM/CosyVoice2-0.5B:alex)。
 """
 from __future__ import annotations
 
@@ -33,7 +34,7 @@ from core.parser import ParserError, parse
 from core.schemas import BookAnalysis, ParsedBook, Script
 from core.script_gen import ScriptGenError, generate as script_generate
 from core.style_router import route
-from core.tts_engine import DEFAULT_VOICE, FFmpegNotFoundError, TTSError, synthesize
+from core.tts_engine import FFmpegNotFoundError, TTSError, synthesize
 
 console = Console()
 
@@ -73,10 +74,15 @@ SKILL_CHOICES = ("auto", "storyteller", "analyst", "teacher", "philosopher", "na
     help="LLM provider (deepseek/glm/claude/custom)。默认读 BOOKVOICE_LLM_PROVIDER 环境变量,再 fallback deepseek。",
 )
 @click.option(
+    "--tts-provider",
+    type=click.Choice(["cosyvoice", "edge"]),
+    default=None,
+    help="TTS provider。默认读 BOOKVOICE_TTS_PROVIDER 环境变量,再 fallback cosyvoice(无 SILICONFLOW_API_KEY 时自动 fallback edge)。",
+)
+@click.option(
     "--voice",
-    default=DEFAULT_VOICE,
-    show_default=True,
-    help="Edge-TTS 声音名",
+    default=None,
+    help="TTS 声音 (留空 = 当前 provider 默认 voice;edge 默认 zh-CN-YunyangNeural,cosyvoice 默认 FunAudioLLM/CosyVoice2-0.5B:alex)",
 )
 @click.option(
     "--no-tts",
@@ -90,19 +96,27 @@ def main(
     skill: str,
     duration: int,
     provider: str | None,
-    voice: str,
+    tts_provider: str | None,
+    voice: str | None,
     no_tts: bool,
 ) -> None:
     """BookVoice: 把书籍转成中文深度解读音频。"""
     resolved_provider = provider or os.getenv("BOOKVOICE_LLM_PROVIDER", "deepseek")
+    resolved_tts_provider = (
+        tts_provider or os.getenv("BOOKVOICE_TTS_PROVIDER") or "(默认: cosyvoice)"
+    )
 
     console.print("[bold cyan]BookVoice[/bold cyan] [dim]v0.1.0[/dim]")
-    console.print(f"  input    = {input_path}")
-    console.print(f"  output   = {output_path}")
-    console.print(f"  skill    = {skill}")
-    console.print(f"  duration = {duration} min")
-    console.print(f"  provider = {resolved_provider}")
-    console.print(f"  voice    = {voice}{' (no-tts 跳过)' if no_tts else ''}")
+    console.print(f"  input        = {input_path}")
+    console.print(f"  output       = {output_path}")
+    console.print(f"  skill        = {skill}")
+    console.print(f"  duration     = {duration} min")
+    console.print(f"  provider     = {resolved_provider}")
+    console.print(f"  tts-provider = {resolved_tts_provider}")
+    console.print(
+        f"  voice        = {voice or '(provider 默认)'}"
+        f"{' (no-tts 跳过)' if no_tts else ''}"
+    )
     console.print()
 
     # ---------------- 准备 LLM ----------------
@@ -167,7 +181,9 @@ def main(
         try:
             _run_step(
                 "[5/5] TTS",
-                lambda: synthesize(script, output_path, voice=voice),
+                lambda: synthesize(
+                    script, output_path, provider=tts_provider, voice=voice
+                ),
                 on_error=(TTSError, "TTS 合成失败"),
             )
             size_kb = output_path.stat().st_size / 1024
