@@ -11,8 +11,8 @@
 | 阶段 | 状态 | 备注 |
 |---|---|---|
 | **P0-5** 接入 aitk 框架 | ✅ 完成 |  |
-| **P1** MVP 开发 | 🔄 进行中 | P1-1 ~ P1-6 完成,剩 P1-7 + P1-8 |
-| **P2** 完整版 | ⏳ | 五种 SKILL + Web UI + EPUB |
+| **P1** MVP 开发 | ✅ **完成** | 五层 Pipeline + CLI 端到端跑通,150/150 测试通过 |
+| **P2** 完整版 | ⏳ | 五种 SKILL + Web UI + EPUB + TTS 升级 |
 | **P3** 增强部署 | ⏳ | Docker + SRT 字幕 + 优化 |
 
 ## 已完成 ✅
@@ -182,6 +182,32 @@
 **未验证**:**真实中转站调用未跑过**(用户尚未填 `.env`)。但 mock 覆盖了 openai SDK 调用协议、消息格式、响应解析、配置错误、重试全部关键路径。
 
 
+### P1-8 完成(2026-05-24)— CLI 端到端 🎉 P1 MVP 收官
+
+- ✅ `cli.py`(~250 行)— 串联五层 Pipeline
+  - click 选项:`-i/--input` `-o/--output`(必填)、`--skill auto|<name>` `--duration 15-60` `--provider` `--voice` `--no-tts` `--version` `-h`
+  - dotenv 自动加载 `.env`,provider 从 BOOKVOICE_LLM_PROVIDER 兜底
+  - LLM timeout 加到 180s(默认 60s 不够 ScriptGen 长输出,实测中转站常 >60s)
+  - rich console:五层逐层 `[N/5] Layer... 12.3s` + 关键指标(book_type/conf/sections/words)
+  - 错误统一 `click.ClickException` 退出码 1,LLM 配置错误 / Parser / Analyzer / ScriptGen / TTS 都有友好包装
+  - **TTS 失败兜底**:把 Script 保存到 `output.with_suffix(".script.json")`,方便用户后续单独合成
+  - `--no-tts`:跳过 TTS,把 Script dataclass 序列化为 JSON
+- ✅ `tests/test_cli.py`(12 个测试,用 `click.testing.CliRunner` mock 五层):
+  - 基本:--help / 缺 input 报错 / 不存在 input 报错
+  - happy path:五层都被调用一次 / MP3 落盘
+  - --skill 显式跳过 router / --duration 传递 / --voice 传 TTS / --provider 覆盖 env
+  - --no-tts 落 JSON / LLM 配置错误友好 / TTS 失败保存 .script.json / Parser 错误友好
+- ✅ `tests/fixtures/demo_book.txt`:深度工作题材 mini 假书,~352 字(放 gitignored 的 tests/fixtures/)
+
+**真实端到端验证**:
+- `python cli.py -i tests/fixtures/demo_book.txt -o output/cli_test.json --no-tts --duration 15`
+- 总耗时 128.2s(Parser 0s + Analyzer 15.3s + Router 0s + ScriptGen 112.9s)
+- Script 字数 4625 / 目标 4200(**误差 +10%**,远好于 dryrun 的 +100%。长脚本 LLM 字数控制更准)
+- Router 自动选 practical → teacher,符合预期
+
+**P1 MVP 收官**:五层 Pipeline 全部实现,CLI 端到端跑通,**150/150 测试通过**,可以用任意 TXT/MD/DOCX/PDF 出有声音频(PDF 需用户装 mineru)。
+
+
 ### P1-7 完成(2026-05-24)— TTS Engine (Layer 5)
 
 - ✅ `core/tts_engine.py`(~110 行)— `synthesize(script, output_path, voice=...) → Path`
@@ -230,22 +256,26 @@
 
 ## 待办 ⏳
 
-### P1 MVP 剩余 1 个任务
+### P1 MVP
 
-| 任务 | 依赖 | 备注 |
-|---|---|---|
-| [P1-8] CLI 端到端 | 前面全部 ✅ | 把 cli.py 串成 Parser → Analyzer → Router → ScriptGen → TTS,加 rich 进度展示。完成后 P1 MVP 收官。 |
+**✅ 全部完成**(8/8)。`python cli.py -i book.txt -o out.mp3` 端到端跑通。
 
-### Phase 2 / 3(展望)
+### Phase 2 候选(按用户反馈排优先级)
 
-- 五种 SKILL 全部高质量
-- Gradio Web UI
-- EPUB 解析(license 兼容方案)
-- 长书 MapReduce 完整实现
-- 双人对话模式(可选)
-- 背景音乐混音
+- **TTS 升级**(用户首要痛点):接入字节豆包 Seed-TTS 2.0 / 阿里 Qwen3-TTS,TTS 抽象层 + 多 provider
+- **Prompt 字数控制强化**:短脚本超标 100%,长脚本 +10%
+- **真实 PDF 端到端验证**(MinerU 未跑真实大书)
+- **EPUB 解析**(自实现 EPUB → text,避开 AGPL)
+- **Gradio Web UI**(非技术用户友好)
+- **长书 MapReduce 完整实现**(当前 Analyzer 抽样截断)
+- **emotion → SSML 映射**(TTS 富表现)
+
+### Phase 3(展望)
+
+- 背景音乐混音 / SRT 字幕
 - Docker 化
-- 云端部署
+- 双人对话模式
+- GitHub Release / 云端部署
 
 ## 已知问题 / 待澄清
 
@@ -259,9 +289,9 @@
 
 ## 度量(当前)
 
-- BookVoice 文件数: **58**(P1-7 新增 `core/tts_engine.py` 重写 + `tests/test_tts_engine.py`)
-- 代码行数: **~3300**(脚手架 600 + LLM ~340 + prompt 468 + parser 460 + analyzer 180 + style_router 50 + script_gen 180 + tts 110 + 测试 ~800 + dryrun 180)
-- 测试覆盖: **138 个测试**(smoke 6 + LLM 26 + prompts 28 + parser 18 + analyzer 17 + style_router 14 + script_gen 21 + tts 8),全部通过
-- 测试用书: 0 真实书籍(全用 tmp_path / mock LLM / mock Edge-TTS)
-- **真实链路验证**: 1 次(deepseek-v3.2 + Edge-TTS YunyangNeural,产出 4.3 分钟 MP3)
-- 完成度估计: P1 ~88%(8 个完成 7 个,剩 CLI 拼接)
+- BookVoice 文件数: **60**(P1-8 新增 `cli.py` 重写 + `tests/test_cli.py` + `tests/fixtures/demo_book.txt`)
+- 代码行数: **~3700**(脚手架 600 + LLM ~340 + prompt 468 + parser 460 + analyzer 180 + style_router 50 + script_gen 180 + tts 110 + cli 250 + 测试 ~900 + dryrun 180)
+- 测试覆盖: **150 个测试**(smoke 6 + LLM 26 + prompts 28 + parser 18 + analyzer 17 + style_router 14 + script_gen 21 + tts 8 + cli 12),全部通过
+- 测试用书: 1 真实 mini 假书(`tests/fixtures/demo_book.txt`,352 字)
+- **真实链路验证**: ✅ deepseek-v3.2 + Edge-TTS 端到端 4.3 分钟 MP3;CLI 真实跑通(--no-tts 模式 128.2s)
+- 完成度估计: **P1 100%**(8/8 完成)

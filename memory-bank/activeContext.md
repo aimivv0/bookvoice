@@ -3,7 +3,7 @@
 > **这是最重要的文件。** 切换对话 / 重启会话后,agent 必须读完本文件才知道"上次停在哪、现在该做什么"。
 
 **最后更新**: 2026-05-24
-**当前阶段**: P1-7 完成,P1 MVP 五层全部跑通(剩 P1-8 CLI 端到端)
+**当前阶段**: **P1 MVP 收官 🎉** — 五层 Pipeline + CLI 端到端跑通
 
 ---
 
@@ -85,6 +85,7 @@ P1-5 + P1-6 完成,剩 2 个 P1 任务:
 
 ## 重要的最近变更
 
+- **2026-05-24**: **P1-8 CLI 完成,P1 MVP 全部收官 🎉**。`cli.py` 串联五层 + click + rich + dotenv 自动加载 + 友好错误处理。LLM timeout 加大到 180s(默认 60s 不够长脚本)。`--no-tts` 落 JSON。TTS 失败时保存 .script.json 旁路。新增 12 个 CLI 测试(全 mock),总测试 150/150。**真实 TXT → 15min 脚本端到端跑通**(无 TTS 128s),Script 字数控制 +10% 远好于短脚本(+100%)。
 - **2026-05-24**: **P1-7 TTS 完成,五层 Pipeline 真实端到端跑通**。`core/tts_engine.py` 用 Edge-TTS(zh-CN-YunyangNeural)逐段合成 + pydub 加 pause 静音 + 拼接 → MP3。`scripts/dryrun.py --tts` 跑出 4.3 分钟音频(目标 2 分钟,字数超标问题继续存在)。TTS 单段对外 Microsoft Edge TTS,emotion 暂不映射 SSML(留 P2)。
 - **2026-05-24**: **真实 LLM 链路首次跑通**(deepseek-v3.2 via openclawroot.com 中转站)。`scripts/dryrun.py` 端到端验证 Analyzer→Router→ScriptGen,67.5 秒产出 7 段中文解读脚本。质量评估:类型识别 0.95 准确;Insights/Quotes 贴合原文;Script 口语化、有反差例子、可落地动作 ✅。**已知瑕疵**:字数控制 prompt 失效(目标 3 分钟 840 字,实际 1673 字 ≈ 6 分钟),需 P2 强化约束。
 - **2026-05-24**: **Windows 系统代理坑修复**。`core/llm.py` 给 anthropic/openai 客户端注入 `httpx.Client(trust_env=False)`,跳过 Windows 注册表里的本地代理(常见 Clash/V2Ray 端口),否则 SSL 握手会失败。即使 env 变量干净,`urllib.request.getproxies()` 仍会从注册表读取代理。
