@@ -238,7 +238,7 @@ T4 与 T5 是兄弟(都依赖 T3),可并行。T6 拆为 T6a(主重构 + 核心�
 
 ### 集成验证
 
-- [ ] **T9**: 集成测试占位 — `tests/integration/test_tts_cosyvoice_live.py`
+- [x] **T9**: 集成测试占位 — `tests/integration/test_tts_cosyvoice_live.py`
   - 描述:
     - 新建目录 `tests/integration/`,加 `__init__.py`
     - 新建 `test_tts_cosyvoice_live.py`,文件级 `pytestmark = pytest.mark.live` + `pytest.mark.skipif(not os.getenv("SILICONFLOW_API_KEY"), reason="...")`

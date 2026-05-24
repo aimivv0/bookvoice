@@ -60,7 +60,10 @@ indent-style = "space"
 testpaths = ["tests"]
 python_files = "test_*.py"
 asyncio_mode = "auto"
-addopts = "-ra --strict-markers"
+addopts = "-ra --strict-markers -m 'not live'"
+markers = [
+  "live: 需要真实 API key,默认 skip;显式跑 `pytest -m live`",
+]
 
 # ============================================================
 # mypy (可选)
