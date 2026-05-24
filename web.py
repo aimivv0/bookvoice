@@ -15,6 +15,8 @@ from __future__ import annotations
 
 import argparse
 import os
+import tempfile
+from dataclasses import asdict
 from pathlib import Path
 
 from dotenv import load_dotenv
@@ -24,7 +26,10 @@ load_dotenv(Path(__file__).parent / ".env")
 
 import gradio as gr
 
+from core import pipeline as pipeline_mod
 from core.llm import PROVIDERS as LLM_PROVIDERS
+from core.pipeline import PipelineRequest, PipelineResult
+from core.schemas import Script
 from core.tts_providers import DEFAULT_PROVIDER, PROVIDERS as TTS_PROVIDERS
 
 SUPPORTED_EXT: tuple[str, ...] = (".pdf", ".txt", ".md", ".markdown", ".docx")
@@ -37,6 +42,91 @@ SKILL_OPTIONS: tuple[str, ...] = (
     "narrator",
 )
 MAX_FILE_SIZE_MB: int = 100
+
+
+# ---------------------------------------------------------------------------
+# Handler
+# ---------------------------------------------------------------------------
+
+def _script_to_dict(script: Script) -> dict:
+    """Script dataclass → 普通 dict(供 gr.JSON 展示)。"""
+    return asdict(script)
+
+
+def generate(
+    file: str | None,
+    tts_provider: str,
+    tts_voice: str,
+    llm_provider: str,
+    skill: str,
+    duration_min: int,
+    llm_api_key: str,
+    tts_api_key: str,
+    no_tts: bool,
+) -> tuple[str | None, str | None, dict | None, str]:
+    """Gradio submit handler。
+
+    返回 4-tuple,顺序与 `build_ui()` 内 `submit_btn.click(outputs=...)` 对齐:
+        (audio_path, file_download_path, script_dict, error_md)
+
+    成功 + TTS:`(mp3, mp3, script_dict, "")`
+    成功 + no_tts:`(None, json, script_dict, "")`
+    失败:T9 / T10 在后续 task 补
+    """
+    # ---- 输入校验(EARS 5-6)----
+    if file is None or file == "":
+        return None, None, None, "❌ 请先上传文件"
+    input_path = Path(file)
+    if input_path.suffix.lower() not in SUPPORTED_EXT:
+        return None, None, None, (
+            f"❌ 暂不支持 {input_path.suffix!r},当前支持: "
+            + ", ".join(SUPPORTED_EXT)
+        )
+    try:
+        size_bytes = input_path.stat().st_size
+    except OSError as e:
+        return None, None, None, f"❌ 无法读取文件: {e}"
+    if size_bytes > MAX_FILE_SIZE_MB * 1024 * 1024:
+        return None, None, None, (
+            f"❌ 文件过大({size_bytes / 1024 / 1024:.1f} MB),"
+            f"上限 {MAX_FILE_SIZE_MB} MB"
+        )
+
+    # ---- 构造临时输出路径 ----
+    tmp_dir = Path(tempfile.mkdtemp(prefix="bookvoice_web_"))
+    suffix = ".script.json" if no_tts else ".mp3"
+    output_path = tmp_dir / f"{input_path.stem}{suffix}"
+
+    # ---- 构造 request(API key 留空 → None,回退 .env)----
+    request = PipelineRequest(
+        input_path=input_path,
+        output_path=output_path,
+        skill=skill,
+        duration_min=int(duration_min),
+        no_tts=bool(no_tts),
+        llm_provider=llm_provider or None,
+        llm_api_key=(llm_api_key or "").strip() or None,
+        tts_provider=tts_provider or None,
+        tts_voice=tts_voice or None,
+        tts_api_key=(tts_api_key or "").strip() or None,
+    )
+
+    # ---- 跑 pipeline,逐层消费 event(T8 接 progress,这里先 ignore)----
+    final: PipelineResult | None = None
+    for evt in pipeline_mod.run(request):
+        if isinstance(evt, PipelineResult):
+            final = evt
+            break
+        # 中间 PipelineEvent 在 T8 接 progress 时处理
+
+    assert final is not None, "pipeline.run 必须在终结时 yield PipelineResult"
+
+    script_dict = _script_to_dict(final.script)
+    if final.tts_skipped:
+        # no_tts:无音频,只下载 JSON
+        return None, str(final.output_path), script_dict, ""
+    # 有 TTS:audio 播放 + 同一文件下载
+    return str(final.output_path), str(final.output_path), script_dict, ""
 
 
 # ---------------------------------------------------------------------------
@@ -120,12 +210,21 @@ def build_ui() -> gr.Blocks:
                 with gr.Accordion("Script JSON", open=False):
                     json_out = gr.JSON()
 
-        # 占位:T6 接 submit_btn.click,T7 接 tts_provider.change,T8 加 progress
-        # 这里保留组件引用,后续 task 直接挂事件
-        _ = (
-            file_in, tts_provider, tts_voice, llm_provider, skill, duration,
-            llm_api_key, tts_api_key, no_tts, submit_btn,
-            error_md, audio_out, file_out, json_out,
+        # T7 接 tts_provider.change(voice 联动),T8 加 progress
+        submit_btn.click(
+            generate,
+            inputs=[
+                file_in,
+                tts_provider,
+                tts_voice,
+                llm_provider,
+                skill,
+                duration,
+                llm_api_key,
+                tts_api_key,
+                no_tts,
+            ],
+            outputs=[audio_out, file_out, json_out, error_md],
         )
 
     return demo
