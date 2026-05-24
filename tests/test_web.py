@@ -543,4 +543,91 @@ def test_generate_llm_error_friendly(upload_file):
     assert "Traceback" not in err
 
 
+# ---------------------------------------------------------------------------
+# T10: --no-tts 复选框 + TTS 失败 fallback 下载
+# ---------------------------------------------------------------------------
+
+def test_generate_tts_error_with_fallback_returns_script_json(
+    upload_file, sample_script
+):
+    """TTS 失败 + pipeline 已写 fallback `.script.json` → 返回该路径供下载。"""
+    from dataclasses import asdict
+    import json as _json
+    from core.tts_engine import TTSError
+
+    def _raising_with_fallback(request):
+        # 模拟 pipeline.run 行为:跑完前 4 层,TTS 失败前先把 script 写到旁路
+        yield from ()  # generator 标记
+        # 写 fallback(模拟 core/pipeline.py 第 197-198 行)
+        fallback = request.output_path.with_suffix(".script.json")
+        fallback.parent.mkdir(parents=True, exist_ok=True)
+        fallback.write_text(
+            _json.dumps(asdict(sample_script), ensure_ascii=False),
+            encoding="utf-8",
+        )
+        raise TTSError("CosyVoice 网络重试耗尽")
+
+    with patch("web.pipeline_mod.run", side_effect=_raising_with_fallback):
+        audio, dl, sc, err = web.generate(
+            file=upload_file,
+            tts_provider="cosyvoice",
+            tts_voice="FunAudioLLM/CosyVoice2-0.5B:alex",
+            llm_provider="deepseek", skill="auto", duration_min=30,
+            llm_api_key="", tts_api_key="sk-x", no_tts=False,
+        )
+
+    assert audio is None  # 无音频
+    assert dl is not None
+    assert Path(dl).exists() and dl.endswith(".script.json")
+    assert sc is None  # 失败路径不展示 script_dict(用户下载 JSON 自己看)
+    assert "TTS 失败" in err
+    assert "脚本已保存" in err  # 提示有旁路下载
+    assert "Traceback" not in err
+
+
+def test_generate_no_tts_skips_audio_returns_script_dict(
+    upload_file, sample_book, sample_analysis, sample_script
+):
+    """--no-tts:audio=None,file=script.json,script_dict 含 sections,无错。"""
+    fake_run = _make_pipeline_run(sample_book, sample_analysis, sample_script)
+    with patch("web.pipeline_mod.run", side_effect=fake_run):
+        audio, dl, sc, err = web.generate(
+            file=upload_file,
+            tts_provider="edge", tts_voice="zh-CN-YunyangNeural",
+            llm_provider="deepseek", skill="auto", duration_min=30,
+            llm_api_key="", tts_api_key="", no_tts=True,
+        )
+
+    assert err == ""
+    assert audio is None
+    assert dl is not None and dl.endswith(".script.json")
+    assert sc is not None and len(sc["sections"]) >= 1
+
+
+def test_generate_no_tts_passes_through_to_pipeline_request(
+    upload_file, sample_book, sample_analysis, sample_script
+):
+    """no_tts=True 应在 PipelineRequest 内为 True,触发 pipeline 内 layer 5 跳过。"""
+    captured = {}
+
+    def _spy(request):
+        captured["req"] = request
+        yield from _make_pipeline_run(
+            sample_book, sample_analysis, sample_script
+        )(request)
+
+    with patch("web.pipeline_mod.run", side_effect=_spy):
+        web.generate(
+            file=upload_file,
+            tts_provider="edge", tts_voice="zh-CN-YunyangNeural",
+            llm_provider="deepseek", skill="auto", duration_min=30,
+            llm_api_key="", tts_api_key="", no_tts=True,
+        )
+
+    assert captured["req"].no_tts is True
+    # no_tts 时 output_path 后缀应是 .script.json(便于用户下载)
+    assert str(captured["req"].output_path).endswith(".script.json")
+
+
+
 
