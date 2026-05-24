@@ -27,9 +27,13 @@ load_dotenv(Path(__file__).parent / ".env")
 import gradio as gr
 
 from core import pipeline as pipeline_mod
-from core.llm import PROVIDERS as LLM_PROVIDERS
+from core.analyzer import AnalyzerError
+from core.llm import PROVIDERS as LLM_PROVIDERS, LLMConfigError, LLMError
+from core.parser import MinerUNotInstalledError, ParserError, UnsupportedFormatError
 from core.pipeline import PipelineRequest, PipelineResult
 from core.schemas import Script
+from core.script_gen import ScriptGenError
+from core.tts_engine import FFmpegNotFoundError, TTSError
 from core.tts_providers import DEFAULT_PROVIDER, PROVIDERS as TTS_PROVIDERS
 
 SUPPORTED_EXT: tuple[str, ...] = (".pdf", ".txt", ".md", ".markdown", ".docx")
@@ -147,27 +151,53 @@ def generate(
     # ---- 跑 pipeline,逐层消费 event → 推进度条 ----
     LAYERS = ("parser", "analyzer", "router", "script_gen", "tts")
     final: PipelineResult | None = None
-    for evt in pipeline_mod.run(request):
-        if isinstance(evt, PipelineResult):
-            final = evt
-            break
-        # PipelineEvent → progress(frac, desc)
-        try:
-            i = LAYERS.index(evt.layer)
-        except ValueError:
-            continue
-        if evt.status == "start":
-            frac = (i + 0.3) / len(LAYERS)
-        elif evt.status == "skipped":
-            frac = (i + 1.0) / len(LAYERS)
-        else:  # "done"
-            frac = (i + 1.0) / len(LAYERS)
-        desc = f"[{i + 1}/5] {evt.layer.replace('_', ' ').title()}"
-        if evt.status == "skipped":
-            desc += "(跳过)"
-        if evt.detail:
-            desc += f" — {evt.detail}"
-        progress(frac, desc=desc)
+    try:
+        for evt in pipeline_mod.run(request):
+            if isinstance(evt, PipelineResult):
+                final = evt
+                break
+            # PipelineEvent → progress(frac, desc)
+            try:
+                i = LAYERS.index(evt.layer)
+            except ValueError:
+                continue
+            if evt.status == "start":
+                frac = (i + 0.3) / len(LAYERS)
+            elif evt.status == "skipped":
+                frac = (i + 1.0) / len(LAYERS)
+            else:  # "done"
+                frac = (i + 1.0) / len(LAYERS)
+            desc = f"[{i + 1}/5] {evt.layer.replace('_', ' ').title()}"
+            if evt.status == "skipped":
+                desc += "(跳过)"
+            if evt.detail:
+                desc += f" — {evt.detail}"
+            progress(frac, desc=desc)
+    except LLMConfigError as e:
+        return None, None, None, f"❌ LLM 配置错误: {e}"
+    except MinerUNotInstalledError as e:
+        return None, None, None, (
+            "❌ PDF 解析需要 mineru,请运行 `pip install \"mineru[pipeline]\"` "
+            "(首次会下载 1-2 GB 模型)"
+        )
+    except UnsupportedFormatError as e:
+        return None, None, None, f"❌ 解析失败: {e}"
+    except ParserError as e:
+        return None, None, None, f"❌ 解析失败: {e}"
+    except AnalyzerError as e:
+        return None, None, None, f"❌ 分析失败: {e}"
+    except ScriptGenError as e:
+        return None, None, None, f"❌ 脚本生成失败: {e}"
+    except (TTSError, FFmpegNotFoundError) as e:
+        # T10 在此扩展 fallback 下载;现先给基础友好提示
+        fallback = output_path.with_suffix(".script.json")
+        if fallback.exists():
+            return None, str(fallback), None, (
+                f"❌ TTS 失败: {e}<br/>📄 脚本已保存,可下载后单独合成"
+            )
+        return None, None, None, f"❌ TTS 失败: {e}"
+    except LLMError as e:
+        return None, None, None, f"❌ LLM 调用失败: {e}"
 
     assert final is not None, "pipeline.run 必须在终结时 yield PipelineResult"
 

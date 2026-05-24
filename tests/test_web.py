@@ -447,3 +447,100 @@ def test_generate_progress_skipped_status_has_marker(
     assert any("跳过" in d for d in descs), f"descs={descs}"
 
 
+# ---------------------------------------------------------------------------
+# T9: 错误处理(friendly red message, no traceback)
+# ---------------------------------------------------------------------------
+
+def _run_generate_with_exc(upload_file, exc, **overrides):
+    """跑 generate 但 mock pipeline.run 抛指定异常,返回 4-tuple。"""
+    def _raising_gen(_request):
+        # 让函数变成 generator,首次推进时立刻抛
+        if False:  # pragma: no cover - 仅作为 yield 标记
+            yield
+        raise exc
+
+    kwargs = dict(
+        tts_provider="edge", tts_voice="zh-CN-YunyangNeural",
+        llm_provider="deepseek", skill="auto", duration_min=30,
+        llm_api_key="", tts_api_key="", no_tts=False,
+    )
+    kwargs.update(overrides)
+    with patch("web.pipeline_mod.run", side_effect=_raising_gen):
+        return web.generate(file=upload_file, **kwargs)
+
+
+def test_generate_llm_config_error_friendly(upload_file):
+    from core.llm import LLMConfigError
+    audio, dl, sc, err = _run_generate_with_exc(
+        upload_file, LLMConfigError("missing DEEPSEEK_API_KEY")
+    )
+    assert audio is None and dl is None and sc is None
+    assert "LLM 配置错误" in err
+    assert "missing DEEPSEEK_API_KEY" in err
+    assert "Traceback" not in err
+
+
+def test_generate_parser_error_friendly(upload_file):
+    from core.parser import ParserError
+    audio, dl, sc, err = _run_generate_with_exc(
+        upload_file, ParserError("bad file format inside")
+    )
+    assert audio is None and dl is None and sc is None
+    assert "解析失败" in err
+    assert "bad file format inside" in err
+    assert "Traceback" not in err
+
+
+def test_generate_mineru_not_installed_hint(upload_file):
+    """MinerUNotInstalledError → 错误含 pip install mineru 提示。"""
+    from core.parser import MinerUNotInstalledError
+    audio, dl, sc, err = _run_generate_with_exc(
+        upload_file, MinerUNotInstalledError("mineru 命令未找到")
+    )
+    assert audio is None and dl is None and sc is None
+    assert "pip install" in err and "mineru" in err
+    assert "Traceback" not in err
+
+
+def test_generate_analyzer_error_friendly(upload_file):
+    from core.analyzer import AnalyzerError
+    audio, dl, sc, err = _run_generate_with_exc(
+        upload_file, AnalyzerError("无法解析 JSON 输出")
+    )
+    assert audio is None and dl is None and sc is None
+    assert "分析失败" in err
+    assert "Traceback" not in err
+
+
+def test_generate_script_gen_error_friendly(upload_file):
+    from core.script_gen import ScriptGenError
+    audio, dl, sc, err = _run_generate_with_exc(
+        upload_file, ScriptGenError("LLM 返回空 sections")
+    )
+    assert audio is None and dl is None and sc is None
+    assert "脚本生成失败" in err
+    assert "Traceback" not in err
+
+
+def test_generate_tts_error_without_fallback_friendly(upload_file):
+    """TTS 失败 + 无 fallback 文件 → 红字 TTS 失败,不暴露 traceback。"""
+    from core.tts_engine import TTSError
+    audio, dl, sc, err = _run_generate_with_exc(
+        upload_file, TTSError("Edge-TTS 网络挂了")
+    )
+    assert audio is None and dl is None and sc is None
+    assert "TTS 失败" in err
+    assert "Traceback" not in err
+
+
+def test_generate_llm_error_friendly(upload_file):
+    from core.llm import LLMError
+    audio, dl, sc, err = _run_generate_with_exc(
+        upload_file, LLMError("rate limit exhausted")
+    )
+    assert audio is None and dl is None and sc is None
+    assert "LLM 调用失败" in err
+    assert "Traceback" not in err
+
+
+
