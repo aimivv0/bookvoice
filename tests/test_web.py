@@ -385,3 +385,65 @@ def test_generate_explicit_api_keys_pass_through(
     assert captured["req"].llm_api_key == "sk-llm-yyy"
     assert captured["req"].tts_api_key == "sk-tts-zzz"
 
+
+# ---------------------------------------------------------------------------
+# T8: gr.Progress 集成
+# ---------------------------------------------------------------------------
+
+def test_generate_progress_called_per_pipeline_event(
+    upload_file, sample_book, sample_analysis, sample_script
+):
+    """progress 被调用 ≥ 5 次,frac 单调非降,desc 含 [N/5] 标号。"""
+    from unittest.mock import Mock
+
+    fake_run = _make_pipeline_run(sample_book, sample_analysis, sample_script)
+    progress_mock = Mock()
+
+    with patch("web.pipeline_mod.run", side_effect=fake_run):
+        web.generate(
+            file=upload_file,
+            tts_provider="edge", tts_voice="zh-CN-YunyangNeural",
+            llm_provider="deepseek", skill="auto", duration_min=30,
+            llm_api_key="", tts_api_key="", no_tts=False,
+            progress=progress_mock,
+        )
+
+    # fake_run yield 5 layer × (start + done) = 10 PipelineEvent + 1 PipelineResult
+    assert progress_mock.call_count >= 5
+
+    # 收集所有调用的 frac(第一位置参数)
+    fractions = [call.args[0] for call in progress_mock.call_args_list]
+    assert all(0.0 < f <= 1.0 for f in fractions)
+    assert fractions == sorted(fractions), f"frac 应单调非降:{fractions}"
+
+    # 收集所有 desc(kwarg)
+    descs = [call.kwargs.get("desc", "") for call in progress_mock.call_args_list]
+    assert any("[1/5]" in d for d in descs)
+    assert any("[5/5]" in d for d in descs)
+    assert any("Parser" in d for d in descs)
+    assert any("Tts" in d for d in descs)
+
+
+def test_generate_progress_skipped_status_has_marker(
+    upload_file, sample_book, sample_analysis, sample_script
+):
+    """--no-tts 时 layer 5 yield skipped → progress desc 含 '跳过'。"""
+    from unittest.mock import Mock
+
+    fake_run = _make_pipeline_run(sample_book, sample_analysis, sample_script)
+    progress_mock = Mock()
+
+    with patch("web.pipeline_mod.run", side_effect=fake_run):
+        web.generate(
+            file=upload_file,
+            tts_provider="edge", tts_voice="zh-CN-YunyangNeural",
+            llm_provider="deepseek", skill="auto", duration_min=30,
+            llm_api_key="", tts_api_key="", no_tts=True,
+            progress=progress_mock,
+        )
+
+    descs = [call.kwargs.get("desc", "") for call in progress_mock.call_args_list]
+    # 至少一次 desc 含"跳过"标记
+    assert any("跳过" in d for d in descs), f"descs={descs}"
+
+

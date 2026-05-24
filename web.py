@@ -85,6 +85,7 @@ def generate(
     llm_api_key: str,
     tts_api_key: str,
     no_tts: bool,
+    progress: gr.Progress = gr.Progress(),
 ) -> tuple[str | None, str | None, dict | None, str]:
     """Gradio submit handler。
 
@@ -94,6 +95,9 @@ def generate(
     成功 + TTS:`(mp3, mp3, script_dict, "")`
     成功 + no_tts:`(None, json, script_dict, "")`
     失败:T9 / T10 在后续 task 补
+
+    `progress` 由 Gradio 自动注入(决策 1 + 决策 8),消费 pipeline.run
+    的 yield 逐层推进进度条。测试可直接给 progress=Mock() 覆盖默认。
     """
     # ---- 输入校验(EARS 5-6)----
     if file is None or file == "":
@@ -140,13 +144,30 @@ def generate(
         tts_api_key=(tts_api_key or "").strip() or None,
     )
 
-    # ---- 跑 pipeline,逐层消费 event(T8 接 progress,这里先 ignore)----
+    # ---- 跑 pipeline,逐层消费 event → 推进度条 ----
+    LAYERS = ("parser", "analyzer", "router", "script_gen", "tts")
     final: PipelineResult | None = None
     for evt in pipeline_mod.run(request):
         if isinstance(evt, PipelineResult):
             final = evt
             break
-        # 中间 PipelineEvent 在 T8 接 progress 时处理
+        # PipelineEvent → progress(frac, desc)
+        try:
+            i = LAYERS.index(evt.layer)
+        except ValueError:
+            continue
+        if evt.status == "start":
+            frac = (i + 0.3) / len(LAYERS)
+        elif evt.status == "skipped":
+            frac = (i + 1.0) / len(LAYERS)
+        else:  # "done"
+            frac = (i + 1.0) / len(LAYERS)
+        desc = f"[{i + 1}/5] {evt.layer.replace('_', ' ').title()}"
+        if evt.status == "skipped":
+            desc += "(跳过)"
+        if evt.detail:
+            desc += f" — {evt.detail}"
+        progress(frac, desc=desc)
 
     assert final is not None, "pipeline.run 必须在终结时 yield PipelineResult"
 
@@ -261,6 +282,7 @@ def build_ui() -> gr.Blocks:
                 no_tts,
             ],
             outputs=[audio_out, file_out, json_out, error_md],
+            show_progress="full",
         )
 
     return demo
