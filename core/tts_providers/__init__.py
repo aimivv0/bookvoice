@@ -32,6 +32,9 @@ class TTSProviderConfig:
     default_model: str | None       # cosyvoice → 模型 ID;edge → None
     response_format: str            # 输出格式,统一 "mp3"
     needs_api_key: bool             # edge → False;cosyvoice → True
+    # UI 友好的 voice 选项列表,首项约定与 default_voice 一致(见 specs/web-dashboard 决策 4)。
+    # 默认空 tuple 以保证旧代码与旧测试零回归。
+    available_voices: tuple[str, ...] = ()
 
 
 PROVIDERS: dict[str, TTSProviderConfig] = {
@@ -45,6 +48,13 @@ PROVIDERS: dict[str, TTSProviderConfig] = {
         default_model=None,
         response_format="mp3",
         needs_api_key=False,
+        available_voices=(
+            "zh-CN-YunyangNeural",     # default(沉稳男声)
+            "zh-CN-XiaoxiaoNeural",    # 温柔女声
+            "zh-CN-YunxiNeural",       # 阳光少年
+            "zh-CN-YunjianNeural",     # 浑厚男声
+            "zh-CN-XiaoyiNeural",      # 活泼少女
+        ),
     ),
     "cosyvoice": TTSProviderConfig(
         name="cosyvoice",
@@ -56,6 +66,16 @@ PROVIDERS: dict[str, TTSProviderConfig] = {
         default_model="FunAudioLLM/CosyVoice2-0.5B",
         response_format="mp3",
         needs_api_key=True,
+        available_voices=(
+            "FunAudioLLM/CosyVoice2-0.5B:alex",     # default
+            "FunAudioLLM/CosyVoice2-0.5B:anna",
+            "FunAudioLLM/CosyVoice2-0.5B:bella",
+            "FunAudioLLM/CosyVoice2-0.5B:benjamin",
+            "FunAudioLLM/CosyVoice2-0.5B:charles",
+            "FunAudioLLM/CosyVoice2-0.5B:claire",
+            "FunAudioLLM/CosyVoice2-0.5B:david",
+            "FunAudioLLM/CosyVoice2-0.5B:diana",
+        ),
     ),
 }
 
