@@ -182,9 +182,26 @@
 **未验证**:**真实中转站调用未跑过**(用户尚未填 `.env`)。但 mock 覆盖了 openai SDK 调用协议、消息格式、响应解析、配置错误、重试全部关键路径。
 
 
-## 进行中 🔄
+### LLM 链路首次真跑通 + Windows 代理坑修复(2026-05-24)
 
-(无,等待启动 P1-7)
+- ✅ `scripts/dryrun.py`(~150 行)— 端到端 dryrun 工具
+  - 构造 ~500 字 mini 假书(深度工作题材),不依赖真实 PDF
+  - 跑 Analyzer → Router → ScriptGen 全链路,打印 LLM 真实输出
+  - 加载 `.env`,显示 provider/model/duration,各阶段计时
+  - 用法:`python scripts/dryrun.py [--duration N] [--skill auto|<name>]`
+- ✅ `core/llm.py` 修复 Windows 系统代理干扰
+  - 新增 `_build_http_client(timeout_sec)`:返回 `httpx.Client(trust_env=False)`
+  - anthropic / openai 两路客户端构造时都注入此 http_client
+  - 原因:Windows `urllib.request.getproxies()` 会从注册表读到本地代理工具的端口(Clash/V2Ray 常见 127.0.0.1:10888),httpx/openai SDK 默认 trust_env=True 会用它去走代理,导致 SSL 握手失败。即使 env 变量是干净的也会触发。
+- ✅ 真实链路验证(中转站 openclawroot.com + 模型 deepseek-v3.2):
+  - Analyzer 17.1s:`practical` 类型 0.95 置信度,5 主题 / 5 洞察 / 6 金句,完整中文输出
+  - Router:practical → teacher(完全符合 mapping)
+  - Script Gen 48.8s:7 段,口语化,有反差案例(小张 vs 小李),有可落地动作
+  - **质量瑕疵**:字数严重超标(目标 840 字实际 1673 字 ≈ 6 分钟);中文标点混用("'") — 留 P2 优化
+- ✅ 中转站模型名差异坑记入 activeContext.md:OpenAI 官方模型名在中转站可能不存在,需 `GET /v1/models` 列实际权限
+
+**已验证**:端到端跑通真实 LLM,产出可读、有结构、可落地的中文解读脚本(67.5 秒,deepseek-v3.2 单次调用成本 < ¥0.05 量级)。
+**未验证**:真实 PDF 解析端到端(mineru 未装);TTS 合成(P1-7 待做)。
 
 ## 待办 ⏳
 

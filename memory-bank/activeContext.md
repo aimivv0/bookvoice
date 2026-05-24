@@ -76,10 +76,18 @@ P1-5 + P1-6 完成,剩 2 个 P1 任务:
 
 ## 阻塞项
 
-无(但 P1-8 端到端验证需要 LLM API key,**用户尚未填 `.env`**)。
+无(但 P1-8 端到端验证需要 LLM API key,**用户已用 deepseek-v3.2 跑通 dryrun**;真实 PDF 端到端还需要装 mineru)。
+
+## 已知质量问题(待 P2 处理)
+
+- **Script 字数控制弱**:目标 3 分钟(840 字)的脚本实际生成 1673 字 ≈ 6 分钟。prompt 写"严格控制 ±15%"但 deepseek-v3.2 不遵守。可能修复:收紧 max_tokens / 重写 prompt 硬约束 / 后处理 LLM 调用要求压缩
+- **标点格式不严格**:LLM 偶尔混用西文 / 半角标点,影响 TTS 念稿停顿自然度
 
 ## 重要的最近变更
 
+- **2026-05-24**: **真实 LLM 链路首次跑通**(deepseek-v3.2 via openclawroot.com 中转站)。`scripts/dryrun.py` 端到端验证 Analyzer→Router→ScriptGen,67.5 秒产出 7 段中文解读脚本。质量评估:类型识别 0.95 准确;Insights/Quotes 贴合原文;Script 口语化、有反差例子、可落地动作 ✅。**已知瑕疵**:字数控制 prompt 失效(目标 3 分钟 840 字,实际 1673 字 ≈ 6 分钟),需 P2 强化约束。
+- **2026-05-24**: **Windows 系统代理坑修复**。`core/llm.py` 给 anthropic/openai 客户端注入 `httpx.Client(trust_env=False)`,跳过 Windows 注册表里的本地代理(常见 Clash/V2Ray 端口),否则 SSL 握手会失败。即使 env 变量干净,`urllib.request.getproxies()` 仍会从注册表读取代理。
+- **2026-05-24**: **中转站模型名因站而异**。`gpt-4o-mini` / `deepseek-chat` 这些 OpenAI 官方名在某些中转站不存在;`GET /v1/models` 列实际权限,选其中支持的(此用户中转站走 `deepseek-v3.2`)。
 - **2026-05-24**: 加入 custom provider 支持 OpenAI 兼容中转站(ADR 0006)。`core/llm.py` 重构,按 protocol(anthropic/openai)分派 SDK。`.env.example` 加 `BOOKVOICE_LLM_BASE_URL/API_KEY/MODEL`。tests 增加 10 个 custom 用例,全套 130/130 通过。
 - **2026-05-24**: P1-5 Analyzer + P1-6 Router & Script Gen 完成。
 - **2026-05-24**: 项目 git init,首次 commit `923732e`(P1-1~P1-4)

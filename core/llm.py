@@ -84,6 +84,18 @@ class LLMConfigError(LLMError):
     """配置错误 (provider 无效 / 缺 api key / custom 缺 base_url 或 model)。"""
 
 
+def _build_http_client(timeout_sec: float):
+    """构造 LLM 专用 httpx 客户端。
+
+    `trust_env=False` 跳过 env 变量与 Windows 注册表的代理设置 —
+    这两类代理常会在 Windows 上把 LLM API 调用导向本地代理工具(Clash/V2Ray 等),
+    在很多场景下导致 SSL 握手失败。如确实需要走代理,可显式给 LLM 传 http_client。
+    """
+    import httpx
+
+    return httpx.Client(trust_env=False, timeout=timeout_sec)
+
+
 class LLM:
     """统一 LLM 客户端。
 
@@ -124,6 +136,7 @@ class LLM:
                 base_url=resolved_base_url,
                 timeout=timeout_sec,
                 max_retries=0,
+                http_client=_build_http_client(timeout_sec),
             )
         else:  # openai
             from openai import OpenAI
@@ -133,6 +146,7 @@ class LLM:
                 base_url=resolved_base_url,
                 timeout=timeout_sec,
                 max_retries=0,
+                http_client=_build_http_client(timeout_sec),
             )
 
         self._retryable_excs = _retryable_exceptions(cfg.protocol)
