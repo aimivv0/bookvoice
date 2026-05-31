@@ -1,11 +1,6 @@
-"""TTS Provider 子包 — 抽象层 + 各家具体实现。
+"""TTS Provider 子包 — Edge-TTS 唯一内置 provider。
 
-职责:
-- 注册可用 provider(`PROVIDERS` 表)
-- 定义 `TTSProvider` Protocol 契约与异常体系(在 `base.py`)
-- 具体 provider 实现:`edge.py`、`cosyvoice.py`
-
-业务侧只 import `core.tts_engine`,**不直接 import 本子包内符号**(AGENTS.md 5.3)。
+业务侧只 import `core.tts_engine`，不直接 import 本子包内符号（AGENTS.md 5.3）。
 """
 from __future__ import annotations
 
@@ -17,23 +12,15 @@ TTSProtocol = Literal["edge", "openai_compat"]
 
 @dataclass(frozen=True)
 class TTSProviderConfig:
-    """单个 TTS provider 的静态配置。
-
-    与 `core/llm.py::ProviderConfig` 同构。所有可调参数都在表里集中维护,
-    具体 provider 类只负责"接 voice + 调底层 SDK + 落盘",不感知默认值。
-    """
-
-    name: str                       # "edge" | "cosyvoice"
-    protocol: TTSProtocol           # "edge" → edge_tts SDK; "openai_compat" → openai SDK
-    base_url: str | None            # cosyvoice → SiliconFlow URL;edge → None
-    api_key_env: str | None         # cosyvoice → "SILICONFLOW_API_KEY";edge → None
-    base_url_env: str | None        # cosyvoice → "SILICONFLOW_BASE_URL"(可选 override)
-    default_voice: str              # 该 provider 的默认 voice
-    default_model: str | None       # cosyvoice → 模型 ID;edge → None
-    response_format: str            # 输出格式,统一 "mp3"
-    needs_api_key: bool             # edge → False;cosyvoice → True
-    # UI 友好的 voice 选项列表,首项约定与 default_voice 一致(见 specs/web-dashboard 决策 4)。
-    # 默认空 tuple 以保证旧代码与旧测试零回归。
+    name: str
+    protocol: TTSProtocol
+    base_url: str | None
+    api_key_env: str | None
+    base_url_env: str | None
+    default_voice: str
+    default_model: str | None
+    response_format: str
+    needs_api_key: bool
     available_voices: tuple[str, ...] = ()
 
 
@@ -49,36 +36,41 @@ PROVIDERS: dict[str, TTSProviderConfig] = {
         response_format="mp3",
         needs_api_key=False,
         available_voices=(
-            "zh-CN-YunyangNeural",     # default(沉稳男声)
-            "zh-CN-XiaoxiaoNeural",    # 温柔女声
-            "zh-CN-YunxiNeural",       # 阳光少年
-            "zh-CN-YunjianNeural",     # 浑厚男声
-            "zh-CN-XiaoyiNeural",      # 活泼少女
-        ),
-    ),
-    "cosyvoice": TTSProviderConfig(
-        name="cosyvoice",
-        protocol="openai_compat",
-        base_url="https://api.siliconflow.com/v1",
-        api_key_env="SILICONFLOW_API_KEY",
-        base_url_env="SILICONFLOW_BASE_URL",
-        default_voice="FunAudioLLM/CosyVoice2-0.5B:alex",
-        default_model="FunAudioLLM/CosyVoice2-0.5B",
-        response_format="mp3",
-        needs_api_key=True,
-        available_voices=(
-            "FunAudioLLM/CosyVoice2-0.5B:alex",     # default
-            "FunAudioLLM/CosyVoice2-0.5B:anna",
-            "FunAudioLLM/CosyVoice2-0.5B:bella",
-            "FunAudioLLM/CosyVoice2-0.5B:benjamin",
-            "FunAudioLLM/CosyVoice2-0.5B:charles",
-            "FunAudioLLM/CosyVoice2-0.5B:claire",
-            "FunAudioLLM/CosyVoice2-0.5B:david",
-            "FunAudioLLM/CosyVoice2-0.5B:diana",
+            # ── Mandarin (Mainland) Male ──
+            "zh-CN-YunyangNeural",      # 云扬 — 专业播报男声（默认）
+            "zh-CN-YunxiNeural",        # 云希 — 阳光少年
+            "zh-CN-YunjianNeural",      # 云健 — 浑厚成熟男声
+            "zh-CN-YunfengNeural",      # 云枫 — 低沉磁性男声
+            "zh-CN-YunhaoNeural",       # 云皓 — 亲和力男声
+            "zh-CN-YunjieNeural",       # 云杰 — 活力男声
+            "zh-CN-YunzeNeural",        # 云泽 — 成熟稳重男声
+            # ── Mandarin (Mainland) Female ──
+            "zh-CN-XiaoxiaoNeural",     # 晓晓 — 温柔知性女声
+            "zh-CN-XiaoyiNeural",       # 晓伊 — 活泼少女
+            "zh-CN-XiaochenNeural",     # 晓辰 — 轻柔女声
+            "zh-CN-XiaohanNeural",      # 晓涵 — 平和女声
+            "zh-CN-XiaomengNeural",     # 晓梦 — 温暖女声
+            "zh-CN-XiaomoNeural",       # 晓墨 — 悠扬女声
+            "zh-CN-XiaoqiuNeural",      # 晓秋 — 成熟女声
+            "zh-CN-XiaorouNeural",      # 晓柔 — 柔和女声
+            "zh-CN-XiaoruiNeural",      # 晓睿 — 专业女声
+            "zh-CN-XiaoshuangNeural",   # 晓双 — 童声
+            "zh-CN-XiaoxuanNeural",     # 晓萱 — 大气女声
+            "zh-CN-XiaozhenNeural",     # 晓甄 — 专业新闻女声
+            "zh-CN-XiuniuNeural",       # 晓妞 — 元气女声
+            # ── Regional Dialects ──
+            "zh-CN-liaoning-XiaobeiNeural",   # 晓北 — 东北方言女声
+            "zh-CN-shaanxi-XiaoniNeural",     # 晓妮 — 陕西方言女声
+            # ── Traditional Chinese (Taiwan) ──
+            "zh-TW-HsiaoChenNeural",    # 曉臻 — 台湾女声
+            "zh-TW-YunJheNeural",       # 雲哲 — 台湾男声
+            "zh-TW-HsiaoYuNeural",      # 曉雨 — 台湾活泼女声
+            # ── Cantonese (Hong Kong) ──
+            "zh-HK-HiuMaanNeural",      # 曉曼 — 粤语女声
+            "zh-HK-WanLungNeural",      # 雲龍 — 粤语男声
+            "zh-HK-HiuGaaiNeural",      # 曉佳 — 粤语年轻女声
         ),
     ),
 }
 
-
-DEFAULT_PROVIDER = "cosyvoice"
-"""默认 provider。无 SILICONFLOW_API_KEY 时由 tts_engine 自动 fallback 到 edge(见 design 4.2)。"""
+DEFAULT_PROVIDER = "edge"

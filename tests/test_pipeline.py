@@ -126,8 +126,8 @@ def test_run_yields_five_done_events_then_result(
     events = [it for it in items if isinstance(it, PipelineEvent)]
     results = [it for it in items if isinstance(it, PipelineResult)]
 
-    # 每层 start + done = 2 个 event,共 10 个
-    assert len(events) == 10
+    # 5 active layers × 2 events + notes_gen "skipped" = 11 events
+    assert len(events) == 11
     assert len(results) == 1
     # 最后一个 item 必须是 PipelineResult
     assert isinstance(items[-1], PipelineResult)
@@ -137,6 +137,7 @@ def test_run_yields_five_done_events_then_result(
         ("analyzer", "start"), ("analyzer", "done"),
         ("router", "start"), ("router", "done"),
         ("script_gen", "start"), ("script_gen", "done"),
+        ("notes_gen", "skipped"),
         ("tts", "start"), ("tts", "done"),
     ]
     actual_order = [(e.layer, e.status) for e in events]

@@ -2,17 +2,19 @@
 
 ParsedBook → BookAnalysis
 
-- 短书(<= LONG_BOOK_THRESHOLD 字):全文 + 章节标题一次性丢给 LLM
-- 长书:抽样截断(前 N 章 + 末章,总字数 ≤ SAMPLE_WORDS_CAP)
-- MapReduce 完整版留到 P2(systemPatterns.md 已记)
+策略：
+- 短书（<= LONG_BOOK_THRESHOLD 字）：全文一次调 LLM
+- 长书：MapReduce
+    Map：按章节边界切分（每块 <= CHUNK_WORDS），逐块提炼摘要/观点/金句
+    Reduce：把所有块的摘要拼成结构化文本，再调一次 LLM 产出最终 BookAnalysis
 
-依赖:`prompts/analyzer.txt`,变量 {book_title} / {book_author} / {book_content}。
-LLM 必须返回严格 JSON,本模块负责剥围栏、校验枚举、clip 置信度。
+这样无论多长的书都能完整覆盖，不会截断。
 """
 from __future__ import annotations
 
 import json
 import re
+from dataclasses import dataclass
 from pathlib import Path
 from typing import get_args
 
@@ -20,9 +22,11 @@ from core.llm import LLM
 from core.schemas import BookAnalysis, BookType, LLMMessage, ParsedBook
 
 PROMPT_PATH = Path(__file__).resolve().parent.parent / "prompts" / "analyzer.txt"
+MAP_PROMPT_PATH = Path(__file__).resolve().parent.parent / "prompts" / "analyzer_map.txt"
 
-LONG_BOOK_THRESHOLD = 50_000  # 字。超过走抽样,与 config.yaml: analyzer.mapreduce_threshold_words 对齐
-SAMPLE_WORDS_CAP = 30_000  # 长书抽样总字数上限
+LONG_BOOK_THRESHOLD = 50_000   # 字。超过走 MapReduce
+CHUNK_WORDS = 8_000             # 每块上限（字）
+MAX_CHUNKS = 30                 # 超过时合并小块，避免太多 LLM 调用
 
 VALID_BOOK_TYPES: tuple[str, ...] = get_args(BookType)
 
@@ -31,15 +35,39 @@ class AnalyzerError(Exception):
     """Analyzer 异常基类。"""
 
 
+@dataclass
+class ChunkSummary:
+    chapter_range: str
+    summary: str
+    key_points: list[str]
+    quotes: list[str]
+
+
+# ---------------------------------------------------------------------------
+# 公开入口
+# ---------------------------------------------------------------------------
+
 def analyze(book: ParsedBook, llm: LLM | None = None) -> BookAnalysis:
     """分析 ParsedBook → BookAnalysis。
 
     Args:
         book: Layer 1 Parser 输出
-        llm: 可选注入 LLM 客户端(测试用)。None 时按环境变量构造默认 LLM()
+        llm: 可选注入 LLM 客户端（测试用）。None 时按环境变量构造默认 LLM()
     """
     client = llm or LLM()
-    content = _build_book_content(book)
+    total = _estimate_word_count(book)
+
+    if total <= LONG_BOOK_THRESHOLD:
+        return _analyze_direct(book, client)
+    return _analyze_mapreduce(book, client)
+
+
+# ---------------------------------------------------------------------------
+# 短书路径：单次调用
+# ---------------------------------------------------------------------------
+
+def _analyze_direct(book: ParsedBook, llm: LLM) -> BookAnalysis:
+    content = _full_text(book)
     prompt = _load_prompt().format_map(
         {
             "book_title": book.metadata.title or "未命名",
@@ -47,23 +75,162 @@ def analyze(book: ParsedBook, llm: LLM | None = None) -> BookAnalysis:
             "book_content": content,
         }
     )
-    resp = client.chat([LLMMessage(role="user", content=prompt)])
+    resp = llm.chat([LLMMessage(role="user", content=prompt)])
     return _parse_response(resp.text)
 
 
 # ---------------------------------------------------------------------------
-# 内容组装
+# 长书路径：MapReduce
+# ---------------------------------------------------------------------------
+
+def _analyze_mapreduce(book: ParsedBook, llm: LLM) -> BookAnalysis:
+    """Map 每个 chunk → ChunkSummary，然后 Reduce 为 BookAnalysis。"""
+    chunks = _chunk_book(book)
+    summaries = _map_chunks(chunks, book, llm)
+    reduce_content = _build_reduce_content(summaries)
+
+    prompt = _load_prompt().format_map(
+        {
+            "book_title": book.metadata.title or "未命名",
+            "book_author": book.metadata.author or "未知",
+            "book_content": reduce_content,
+        }
+    )
+    resp = llm.chat([LLMMessage(role="user", content=prompt)])
+    return _parse_response(resp.text)
+
+
+def _chunk_book(book: ParsedBook) -> list[str]:
+    """按章节边界切分全书，每块 <= CHUNK_WORDS 字，共不超过 MAX_CHUNKS 块。
+
+    策略：贪婪打包——相邻小章节合并进同一块，直到达到 CHUNK_WORDS 上限。
+    单章超 CHUNK_WORDS 时再细分。返回 list[str]，每项是一块内容。
+    """
+    if not book.chapters:
+        return _split_text(book.raw_text, CHUNK_WORDS)
+
+    # 第一步：把超大章节细分，得到 (header, body) 扁平列表
+    pieces: list[tuple[str, str]] = []
+    for ch in book.chapters:
+        header = f"第 {ch.index} 章 {ch.title}"
+        if len(ch.content) <= CHUNK_WORDS:
+            pieces.append((header, ch.content))
+        else:
+            sub_parts = _split_text(ch.content, CHUNK_WORDS)
+            for i, part in enumerate(sub_parts, 1):
+                pieces.append((f"{header}（{i}/{len(sub_parts)}）", part))
+
+    # 第二步：贪婪打包——尽可能把小片段合并进同一块
+    chunks: list[str] = []
+    current_parts: list[str] = []
+    current_len = 0
+
+    for header, body in pieces:
+        segment = f"## {header}\n\n{body}"
+        seg_len = len(body)
+        if current_len + seg_len > CHUNK_WORDS and current_parts:
+            chunks.append("\n\n".join(current_parts))
+            current_parts = [segment]
+            current_len = seg_len
+        else:
+            current_parts.append(segment)
+            current_len += seg_len
+
+    if current_parts:
+        chunks.append("\n\n".join(current_parts))
+
+    # 第三步：若仍超过 MAX_CHUNKS，合并最小相邻对
+    if len(chunks) > MAX_CHUNKS:
+        chunks = _merge_chunks(chunks, MAX_CHUNKS)
+
+    return chunks
+
+
+def _map_chunks(
+    chunks: list[str], book: ParsedBook, llm: LLM
+) -> list[ChunkSummary]:
+    """对每块内容调一次 LLM，返回 ChunkSummary 列表（保序）。"""
+    map_prompt_tpl = MAP_PROMPT_PATH.read_text(encoding="utf-8")
+    title = book.metadata.title or "未命名"
+    author = book.metadata.author or "未知"
+    summaries: list[ChunkSummary] = []
+
+    for i, chunk in enumerate(chunks, 1):
+        chapter_range = f"第 {i}/{len(chunks)} 块"
+        prompt = map_prompt_tpl.format_map(
+            {
+                "book_title": title,
+                "book_author": author,
+                "chapter_range": chapter_range,
+                "chunk_content": chunk,
+            }
+        )
+        resp = llm.chat([LLMMessage(role="user", content=prompt)])
+        summary = _parse_chunk_response(resp.text, chapter_range)
+        summaries.append(summary)
+
+    return summaries
+
+
+def _build_reduce_content(summaries: list[ChunkSummary]) -> str:
+    """把所有块摘要格式化为结构化文本，作为 reduce 阶段的 book_content 输入。"""
+    lines = ["以下是全书按章节顺序提炼的内容摘要，请基于这些摘要进行综合分析：\n"]
+    for i, s in enumerate(summaries, 1):
+        lines.append(f"### 段落 {i}（{s.chapter_range}）")
+        lines.append(f"摘要：{s.summary}")
+        if s.key_points:
+            lines.append("关键观点：")
+            for kp in s.key_points:
+                lines.append(f"  - {kp}")
+        if s.quotes:
+            lines.append("金句：")
+            for q in s.quotes:
+                lines.append(f"  · {q}")
+        lines.append("")
+    return "\n".join(lines)
+
+
+# ---------------------------------------------------------------------------
+# 文本切分工具
+# ---------------------------------------------------------------------------
+
+def _split_text(text: str, max_chars: int) -> list[str]:
+    """把长文本按字数切成若干块，尽量在段落边界处切。"""
+    if len(text) <= max_chars:
+        return [text]
+    parts: list[str] = []
+    start = 0
+    while start < len(text):
+        end = start + max_chars
+        if end >= len(text):
+            parts.append(text[start:])
+            break
+        # 向前找换行切点
+        cut = text.rfind("\n", start, end)
+        if cut <= start:
+            cut = end
+        parts.append(text[start:cut])
+        start = cut
+    return parts
+
+
+def _merge_chunks(chunks: list[str], target: int) -> list[str]:
+    """把 chunks 列表合并到 target 个，每次合并相邻两个最小的。"""
+    result = list(chunks)
+    while len(result) > target:
+        # 找最短的相邻对合并
+        min_idx = min(range(len(result) - 1), key=lambda i: len(result[i]) + len(result[i + 1]))
+        merged = result[min_idx] + "\n\n" + result[min_idx + 1]
+        result = result[:min_idx] + [merged] + result[min_idx + 2:]
+    return result
+
+
+# ---------------------------------------------------------------------------
+# 文本构建
 # ---------------------------------------------------------------------------
 
 def _load_prompt() -> str:
     return PROMPT_PATH.read_text(encoding="utf-8")
-
-
-def _build_book_content(book: ParsedBook) -> str:
-    total = _estimate_word_count(book)
-    if total <= LONG_BOOK_THRESHOLD:
-        return _full_text(book)
-    return _sampled_text(book, SAMPLE_WORDS_CAP)
 
 
 def _full_text(book: ParsedBook) -> str:
@@ -73,49 +240,6 @@ def _full_text(book: ParsedBook) -> str:
         f"## 第 {ch.index} 章 {ch.title}\n\n{ch.content}" for ch in book.chapters
     ]
     return "\n\n".join(parts)
-
-
-def _sampled_text(book: ParsedBook, cap: int) -> str:
-    """抽样:前几章塞到 front_quota,留 last_quota 给末章,中间标省略。"""
-    if not book.chapters:
-        return _truncate(book.raw_text, cap)
-    if len(book.chapters) == 1:
-        return _truncate(_full_text(book), cap)
-
-    last_ch = book.chapters[-1]
-    last_quota = max(cap // 4, 1)
-    front_quota = cap - last_quota
-
-    front_parts: list[str] = []
-    consumed = 0
-    for ch in book.chapters[:-1]:
-        chunk = f"## 第 {ch.index} 章 {ch.title}\n\n{ch.content}"
-        ch_words = ch.word_count or len(ch.content)
-        if consumed + ch_words > front_quota:
-            remaining = front_quota - consumed
-            if remaining > 0:
-                front_parts.append(_truncate(chunk, remaining))
-            break
-        front_parts.append(chunk)
-        consumed += ch_words
-
-    last_part = _truncate(
-        f"## 第 {last_ch.index} 章 {last_ch.title}\n\n{last_ch.content}",
-        last_quota,
-    )
-    return (
-        "\n\n".join(front_parts)
-        + "\n\n[... 中间章节略 ...]\n\n"
-        + last_part
-    )
-
-
-def _truncate(text: str, word_cap: int) -> str:
-    """按近似字数截断。中文为主时 1 字 ≈ 1 char,留 1.5x 余量给英文混排。"""
-    char_cap = max(int(word_cap * 1.5), 1)
-    if len(text) <= char_cap:
-        return text
-    return text[:char_cap] + "..."
 
 
 def _estimate_word_count(book: ParsedBook) -> int:
@@ -130,11 +254,39 @@ def _estimate_word_count(book: ParsedBook) -> int:
 
 
 # ---------------------------------------------------------------------------
-# JSON 解析与校验
+# JSON 解析：map 阶段
 # ---------------------------------------------------------------------------
 
 _CODE_FENCE_RE = re.compile(r"^\s*```(?:json)?\s*(.*?)\s*```\s*$", re.DOTALL)
 
+
+def _parse_chunk_response(raw: str, chapter_range: str) -> ChunkSummary:
+    """解析 map 阶段 LLM 返回，容错处理。"""
+    cleaned = _extract_json(raw)
+    try:
+        data = json.loads(cleaned)
+    except json.JSONDecodeError:
+        # 解析失败时构造一个最小合法摘要，不中断整个流程
+        return ChunkSummary(
+            chapter_range=chapter_range,
+            summary=raw[:200].strip() or "(解析失败)",
+            key_points=[],
+            quotes=[],
+        )
+    if not isinstance(data, dict):
+        return ChunkSummary(chapter_range=chapter_range, summary="(解析失败)", key_points=[], quotes=[])
+
+    return ChunkSummary(
+        chapter_range=str(data.get("chapter_range", chapter_range)),
+        summary=str(data.get("summary", "")).strip(),
+        key_points=_coerce_str_list(data.get("key_points")),
+        quotes=_coerce_str_list(data.get("quotes")),
+    )
+
+
+# ---------------------------------------------------------------------------
+# JSON 解析：reduce 阶段（原有逻辑）
+# ---------------------------------------------------------------------------
 
 def _parse_response(raw: str) -> BookAnalysis:
     cleaned = _extract_json(raw)
@@ -142,7 +294,7 @@ def _parse_response(raw: str) -> BookAnalysis:
         data = json.loads(cleaned)
     except json.JSONDecodeError as e:
         raise AnalyzerError(
-            f"LLM 返回不是合法 JSON: {e}\n--- 原始返回(截断) ---\n{raw[:500]}"
+            f"LLM 返回不是合法 JSON: {e}\n--- 原始返回（截断）---\n{raw[:500]}"
         ) from e
 
     if not isinstance(data, dict):
@@ -160,7 +312,7 @@ def _parse_response(raw: str) -> BookAnalysis:
 
 
 def _extract_json(raw: str) -> str:
-    """剥掉 ```json``` 围栏或前后多余文本,只留对象主体。"""
+    """剥掉 ```json``` 围栏或前后多余文本，只留对象主体。"""
     raw = raw.strip()
     m = _CODE_FENCE_RE.match(raw)
     if m:

@@ -1,7 +1,7 @@
 # web-dashboard — Design
 
-**Status**: Approved
-**Based on**: requirements.md @ 2026-05-24(Approved)
+**Status**: Done
+**Based on**: requirements.md @ 2026-05-24(Done)
 **Created**: 2026-05-24
 **Author**: Architect
 

@@ -10,7 +10,10 @@ openai>=1.50
 # === CLI / UI ===
 click>=8.1
 rich>=13.7
-gradio>=5,<6  # Web UI(见 specs/web-dashboard)
+fastapi>=0.115        # Web UI（替代 Gradio）
+uvicorn[standard]>=0.30
+python-multipart>=0.0.9
+aiofiles>=24.0
 
 # === 配置 ===
 pyyaml>=6.0
@@ -29,6 +32,7 @@ langchain-text-splitters>=0.2
 # === TTS (Layer 5) ===
 edge-tts>=6.1
 pydub>=0.25  # 需系统 ffmpeg
+mutagen>=1.47  # MP3/M4A ID3 tag 写入（封面图片嵌入）
 
 # === HTTP / 工具 ===
 httpx>=0.27

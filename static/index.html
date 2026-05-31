@@ -1,0 +1,347 @@
+<!DOCTYPE html>
+<html lang="zh-CN" data-theme="void">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>BookVoice — AI 读书助手</title>
+  <link rel="stylesheet" href="/static/style.css" />
+</head>
+<body>
+
+<!-- ── Background Canvas ── -->
+<div class="bg-canvas" aria-hidden="true">
+  <div class="dot-grid"></div>
+  <div class="glow-blob glow-blob-1"></div>
+  <div class="glow-blob glow-blob-2"></div>
+  <div class="glow-blob glow-blob-3"></div>
+</div>
+
+<div class="app">
+
+  <!-- ── Top Bar ── -->
+  <header class="topbar">
+    <div class="topbar-logo">
+      <span class="logo-icon">🎙</span>
+      <span class="logo-text">BookVoice</span>
+    </div>
+    <div class="topbar-right">
+      <button class="btn-sound" id="soundToggle" title="提示音">🔔</button>
+      <div class="theme-switcher">
+        <button class="swatch" data-theme="void"      title="暗黑星空"></button>
+        <button class="swatch" data-theme="slate"     title="冷峻深蓝"></button>
+        <button class="swatch" data-theme="aurora"    title="极光幻彩"></button>
+        <button class="swatch" data-theme="ivory"     title="象牙白"></button>
+        <button class="swatch" data-theme="parchment" title="复古羊皮纸"></button>
+        <button class="swatch" data-theme="moss"      title="自然苔绿"></button>
+      </div>
+    </div>
+  </header>
+
+  <!-- ── Hero ── -->
+  <section class="hero">
+    <div class="hero-content">
+      <div class="hero-eyebrow">AI 拆书引擎</div>
+      <h1 class="hero-title">让每本书<br><span class="hero-accent">开口说话</span></h1>
+      <p class="hero-desc">不是朗读原文，是 AI 深度解读<br>上传书籍，生成专属有声解读音频</p>
+    </div>
+    <div class="hero-art" aria-hidden="true">
+      <svg viewBox="0 0 260 220" fill="none" xmlns="http://www.w3.org/2000/svg">
+        <rect x="20" y="25" width="115" height="158" rx="9" fill="var(--accent-glow)" stroke="var(--accent)" stroke-width="2.5"/>
+        <rect x="20" y="25" width="22" height="158" rx="7" fill="var(--accent)" opacity="0.28"/>
+        <line x1="56" y1="68"  x2="122" y2="68"  stroke="var(--accent-fg)" stroke-width="1.5" opacity="0.3"/>
+        <line x1="56" y1="90"  x2="122" y2="90"  stroke="var(--accent-fg)" stroke-width="1.5" opacity="0.3"/>
+        <line x1="56" y1="112" x2="105" y2="112" stroke="var(--accent-fg)" stroke-width="1.5" opacity="0.3"/>
+        <line x1="56" y1="134" x2="122" y2="134" stroke="var(--accent-fg)" stroke-width="1.5" opacity="0.18"/>
+        <path class="hero-wave hero-wave-1"
+              d="M 152 104 Q 169 89 169 104 Q 169 119 152 104"
+              stroke="var(--accent)" stroke-width="3" fill="none" stroke-linecap="round"/>
+        <path class="hero-wave hero-wave-2"
+              d="M 152 104 Q 188 76 188 104 Q 188 132 152 104"
+              stroke="var(--accent)" stroke-width="2.5" fill="none" stroke-linecap="round" opacity="0.55"/>
+        <path class="hero-wave hero-wave-3"
+              d="M 152 104 Q 212 58 212 104 Q 212 150 152 104"
+              stroke="var(--accent)" stroke-width="2" fill="none" stroke-linecap="round" opacity="0.28"/>
+        <circle class="hero-dot" cx="220" cy="52"  r="5.5" fill="var(--accent-b,var(--accent))" opacity="0.45"/>
+        <circle class="hero-dot" cx="244" cy="36"  r="3.5" fill="var(--accent)"                 opacity="0.3"/>
+        <circle class="hero-dot" cx="248" cy="72"  r="4.5" fill="var(--accent-b,var(--accent))" opacity="0.28"/>
+        <circle class="hero-dot" cx="226" cy="158" r="3"   fill="var(--accent)"                 opacity="0.22"/>
+      </svg>
+    </div>
+  </section>
+
+  <main class="main">
+
+    <!-- ── Upload + Quick Config Card ── -->
+    <section class="card upload-card" id="uploadSection">
+      <div class="upload-zone" id="uploadZone">
+        <div class="upload-icon">📚</div>
+        <div class="upload-text">拖拽书籍到这里，或点击选择文件</div>
+        <div class="upload-hint">EPUB · PDF · TXT · MD · DOCX &nbsp;·&nbsp; 最大 500 MB</div>
+        <input type="file" id="fileInput" accept=".epub,.pdf,.txt,.md,.markdown,.docx" hidden />
+      </div>
+
+      <div class="file-info" id="fileInfo" style="display:none">
+        <span class="file-icon">📄</span>
+        <span class="file-name" id="fileName"></span>
+        <span class="file-size" id="fileSize"></span>
+        <button class="btn-remove" id="removeFile" title="移除">✕</button>
+      </div>
+
+      <div class="meta-card" id="metaCard" style="display:none">
+        <div class="meta-grid">
+          <div class="meta-item"><span class="meta-label">书名</span><span class="meta-value" id="metaTitle">—</span></div>
+          <div class="meta-item"><span class="meta-label">作者</span><span class="meta-value" id="metaAuthor">—</span></div>
+          <div class="meta-item"><span class="meta-label">字数</span><span class="meta-value" id="metaWords">—</span></div>
+          <div class="meta-item"><span class="meta-label">章节</span><span class="meta-value" id="metaChapters">—</span></div>
+          <div class="meta-item"><span class="meta-label">出版社</span><span class="meta-value" id="metaPublisher">—</span></div>
+          <div class="meta-item"><span class="meta-label">出版时间</span><span class="meta-value" id="metaPubDate">—</span></div>
+        </div>
+      </div>
+
+      <!-- Quick Config Strip -->
+      <div class="quick-config">
+        <div class="qc-row">
+          <span class="qc-label">深度</span>
+          <div class="qc-chips">
+            <label class="qchip"><input type="radio" name="depth" value="overview"      />⚡ 泛读</label>
+            <label class="qchip"><input type="radio" name="depth" value="standard" checked/>📖 标准</label>
+            <label class="qchip"><input type="radio" name="depth" value="deep"          />🔍 精读</label>
+            <label class="qchip"><input type="radio" name="depth" value="deep_chapters" />📑 逐章</label>
+            <label class="qchip"><input type="radio" name="depth" value="custom"        />⚙️ 自定义</label>
+          </div>
+          <div class="duration-custom" id="durationCustom">
+            <input class="input" id="durationMinutes" type="number" value="30" min="1" max="300" style="width:72px"/>
+            <span class="dim-tag">分钟</span>
+          </div>
+        </div>
+
+        <div class="qc-row" id="outputTypeRow">
+          <span class="qc-label">输出</span>
+          <div class="qc-chips">
+            <label class="qchip"><input type="radio" name="outputType" value="audio"   checked/>🎵 仅音频</label>
+            <label class="qchip"><input type="radio" name="outputType" value="notes"          />📄 仅笔记</label>
+            <label class="qchip"><input type="radio" name="outputType" value="both"           />✨ 音频+笔记</label>
+            <label class="qchip"><input type="radio" name="outputType" value="podcast"        />🎙 播客对话</label>
+          </div>
+        </div>
+      </div>
+    </section>
+
+    <!-- ── Save Path (mini) ── -->
+    <div class="save-path-mini">
+      <span>📁</span>
+      <span class="save-path-value" id="savePathDisplay">…加载中…</span>
+      <button class="btn-icon" id="browseSavePath" title="更改输出目录">更改</button>
+    </div>
+
+    <!-- ── Advanced Config ── -->
+    <details class="advanced-card card">
+      <summary class="advanced-summary">
+        ⚙️ 高级配置
+        <span class="dim-tag">AI模型 · 语音音色 · 解读风格 · 格式</span>
+        <span class="adv-chevron">▾</span>
+      </summary>
+      <div class="advanced-body">
+
+        <!-- Skill -->
+        <div class="section-block" id="skillSection">
+          <div class="section-label">解读风格 <span class="dim-tag">泛读/精读自动忽略</span></div>
+          <div class="pill-grid">
+            <label class="skill-pill"><input type="radio" name="skill" value="auto"        checked/><span class="pill-icon">🤖</span><span>自动</span></label>
+            <label class="skill-pill"><input type="radio" name="skill" value="storyteller"        /><span class="pill-icon">📖</span><span>说书人</span></label>
+            <label class="skill-pill"><input type="radio" name="skill" value="analyst"            /><span class="pill-icon">📊</span><span>分析师</span></label>
+            <label class="skill-pill"><input type="radio" name="skill" value="teacher"            /><span class="pill-icon">🎓</span><span>讲师</span></label>
+            <label class="skill-pill"><input type="radio" name="skill" value="philosopher"        /><span class="pill-icon">🔮</span><span>哲学家</span></label>
+            <label class="skill-pill"><input type="radio" name="skill" value="narrator"           /><span class="pill-icon">🏛</span><span>叙事者</span></label>
+          </div>
+        </div>
+
+        <div class="section-sep"></div>
+
+        <!-- LLM Config -->
+        <div class="section-block">
+          <div class="section-label">
+            AI 大模型 <span class="label-badge">必填</span>
+            <span class="env-badge" id="llmEnvBadge" style="display:none">ENV ✓</span>
+            <button class="btn-help" data-tooltip="BookVoice 全程使用大模型分析书籍、判断解读风格、撰写脚本和笔记。没有大模型无法生成内容。&#10;推荐 DeepSeek，性价比极高。">?</button>
+          </div>
+          <div class="provider-shortcuts">
+            <button class="btn-provider" data-provider="deepseek">DeepSeek</button>
+            <button class="btn-provider" data-provider="openai">OpenAI</button>
+            <button class="btn-provider" data-provider="claude">Claude</button>
+            <button class="btn-provider" data-provider="custom">自定义</button>
+          </div>
+          <div class="radio-row" style="margin-bottom:10px">
+            <label class="radio-label"><input type="radio" name="llmProtocol" value="openai" checked/>OpenAI 兼容</label>
+            <label class="radio-label"><input type="radio" name="llmProtocol" value="anthropic"/>Anthropic 原生</label>
+          </div>
+          <input class="input" id="llmBaseUrl" type="url"
+                 placeholder="API Base URL（例：https://api.deepseek.com/v1）"
+                 style="margin-bottom:8px"/>
+          <div class="model-row">
+            <div class="model-select-wrap">
+              <select class="select" id="llmModelSelect" style="display:none"><option value="">— 请先获取模型列表 —</option></select>
+              <input class="input" id="llmModelInput" type="text" placeholder="Model 名称（或点击获取）"/>
+            </div>
+            <button class="btn-fetch-models" id="fetchModelsBtn">获取模型</button>
+          </div>
+          <input class="input" id="llmApiKey" type="password" placeholder="API Key" style="margin-top:8px"/>
+        </div>
+
+        <div class="section-sep"></div>
+
+        <!-- Voice / TTS -->
+        <div class="section-block">
+          <div class="section-label">
+            语音音色 <span class="dim-tag">Edge-TTS · 免费</span>
+            <button class="btn-help" data-tooltip="Edge-TTS 是微软 Azure 的在线 TTS 服务，完全免费，无需 API Key。&#10;播客模式可分别为「主播A」和「主播B」设置不同音色，营造对话感。&#10;也可填写 OpenAI 兼容 TTS API，使用付费的自然人声服务。">?</button>
+          </div>
+          <div id="voiceStandard"><select class="select" id="ttsVoice"></select></div>
+          <div id="voicePodcast" style="display:none">
+            <div class="two-col" style="gap:8px">
+              <div><div class="dim-tag" style="margin-bottom:4px">主播 A（主导）</div><select class="select" id="ttsVoiceA"></select></div>
+              <div><div class="dim-tag" style="margin-bottom:4px">主播 B（嘉宾）</div><select class="select" id="ttsVoiceB"></select></div>
+            </div>
+          </div>
+          <details class="custom-tts-details" style="margin-top:10px">
+            <summary class="custom-tts-summary">使用自定义 TTS API <span class="dim-tag">OpenAI 兼容 · 付费高质量音色</span></summary>
+            <div class="custom-tts-body">
+              <p class="tip-text">支持 OpenAI TTS / Fish Audio / 硅基流动 TTS 等 OpenAI 兼容接口。留空则使用上方免费 Edge-TTS。</p>
+              <input class="input" id="customTtsUrl" type="url" placeholder="TTS Base URL" style="margin-bottom:6px"/>
+              <div class="two-col">
+                <input class="input" id="customTtsKey" type="password" placeholder="TTS API Key"/>
+                <div class="model-select-wrap">
+                  <select class="select" id="customTtsModelSelect" style="display:none"><option value="">— 请先获取模型 —</option></select>
+                  <input class="input" id="customTtsModel" type="text" placeholder="模型（如 tts-1）"/>
+                </div>
+              </div>
+              <button class="btn-fetch-models" id="fetchTtsModelsBtn" style="margin-top:6px;width:100%">获取 TTS 模型列表</button>
+            </div>
+          </details>
+        </div>
+
+        <div class="section-sep"></div>
+
+        <!-- Output Format -->
+        <div class="section-block">
+          <div class="section-label">音频格式</div>
+          <div class="radio-row">
+            <label class="radio-label"><input type="radio" name="outputFormat" value="mp3" checked/>MP3</label>
+            <label class="radio-label"><input type="radio" name="outputFormat" value="m4a_chapters"/>M4A（含章节）</label>
+          </div>
+        </div>
+
+      </div>
+    </details>
+
+    <!-- ── Generate / Cancel ── -->
+    <div class="action-row">
+      <button class="btn-generate" id="generateBtn" disabled>选择书籍后开始生成</button>
+      <button class="btn-cancel"   id="cancelBtn"   style="display:none">⏹ 停止</button>
+    </div>
+
+    <!-- ── Progress ── -->
+    <section class="card progress-card" id="progressSection" style="display:none">
+      <div class="progress-header">
+        <span class="progress-title">正在生成</span>
+        <span class="progress-timer" id="progressTimer">0:00</span>
+        <span class="progress-pct" id="progressPct">0%</span>
+      </div>
+      <div class="pipeline">
+        <div class="pipeline-step" id="step-parser">
+          <div class="step-dot"></div>
+          <div class="step-label">解析</div>
+          <div class="step-detail" id="step-detail-parser"></div>
+        </div>
+        <div class="pipeline-connector"></div>
+        <div class="pipeline-step" id="step-analyzer">
+          <div class="step-dot"></div>
+          <div class="step-label">分析</div>
+          <div class="step-detail" id="step-detail-analyzer"></div>
+        </div>
+        <div class="pipeline-connector"></div>
+        <div class="pipeline-step" id="step-router">
+          <div class="step-dot"></div>
+          <div class="step-label">路由</div>
+          <div class="step-detail" id="step-detail-router"></div>
+        </div>
+        <div class="pipeline-connector"></div>
+        <div class="pipeline-step" id="step-script_gen">
+          <div class="step-dot"></div>
+          <div class="step-label">生成</div>
+          <div class="step-detail" id="step-detail-script_gen"></div>
+        </div>
+        <div class="pipeline-connector"></div>
+        <div class="pipeline-step" id="step-notes_gen">
+          <div class="step-dot"></div>
+          <div class="step-label">笔记</div>
+          <div class="step-detail" id="step-detail-notes_gen"></div>
+        </div>
+        <div class="pipeline-connector"></div>
+        <div class="pipeline-step" id="step-tts">
+          <div class="step-dot"></div>
+          <div class="step-label">合成</div>
+          <div class="step-detail" id="step-detail-tts"></div>
+        </div>
+      </div>
+      <div class="progress-detail" id="progressDetail"></div>
+      <div class="progress-bar-wrap">
+        <div class="progress-bar" id="progressBar" style="width:0%"></div>
+      </div>
+    </section>
+
+    <!-- ── Error ── -->
+    <section class="card error-card" id="errorSection" style="display:none">
+      <div class="error-icon">⚠</div>
+      <div class="error-message" id="errorMessage"></div>
+      <button class="btn-reset" id="errorReset">重新开始</button>
+    </section>
+
+    <!-- ── Result ── -->
+    <section class="card result-card" id="resultSection" style="display:none">
+      <div class="result-header">
+        <span class="result-icon">✅</span>
+        <span class="result-title">生成完成</span>
+        <span class="result-elapsed" id="resultElapsed"></span>
+      </div>
+      <div id="audioOutput" style="display:none">
+        <audio class="audio-player" id="audioPlayer" controls></audio>
+      </div>
+      <div id="notesOutput" style="display:none">
+        <div class="notes-badge">📄 读书笔记已生成</div>
+      </div>
+      <div class="result-path-info" id="resultPathInfo" style="display:none"></div>
+      <div class="result-actions">
+        <button class="btn-reset" id="resultReset">重新开始</button>
+      </div>
+    </section>
+
+    <!-- ── History ── -->
+    <section class="card history-card">
+      <div class="history-header" id="historyToggle">
+        <span>📋 历史记录</span>
+        <span class="history-count" id="historyCount">0 条</span>
+        <span class="history-chevron" id="historyChevron">▾</span>
+      </div>
+      <div class="history-body" id="historyBody" style="display:none">
+        <div class="history-toolbar">
+          <button class="btn-clear-history" id="clearHistory">清空历史</button>
+        </div>
+        <div class="history-list" id="historyList">
+          <div class="history-empty">暂无记录</div>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <footer class="footer">
+    文字化声 · 智慧入耳 · BookVoice · Azura
+  </footer>
+
+</div>
+
+<div class="tooltip-popup" id="tooltipPopup"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

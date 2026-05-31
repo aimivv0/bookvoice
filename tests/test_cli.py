@@ -222,26 +222,12 @@ def test_tts_provider_edge_passed_through(runner, input_txt, tmp_path, all_layer
     assert kwargs.get("provider") == "edge"
 
 
-def test_tts_provider_cosyvoice_passed_through(runner, input_txt, tmp_path, all_layers_mocked):
-    """--tts-provider cosyvoice 应作为 provider= 传给 synthesize。"""
-    from cli import main
-    result = runner.invoke(
-        main,
-        ["-i", str(input_txt), "-o", str(tmp_path / "out.mp3"),
-         "--tts-provider", "cosyvoice"],
-    )
-    assert result.exit_code == 0, f"output:\n{result.output}"
-    _, kwargs = all_layers_mocked["synthesize"].call_args
-    assert kwargs.get("provider") == "cosyvoice"
-
-
 def test_help_includes_tts_provider_option(runner):
-    """--help 输出应展示 --tts-provider 及其两个枚举值。"""
+    """--help 输出应展示 --tts-provider 选项。"""
     from cli import main
     result = runner.invoke(main, ["--help"])
     assert result.exit_code == 0
     assert "--tts-provider" in result.output
-    assert "cosyvoice" in result.output
     assert "edge" in result.output
 
 

@@ -1,6 +1,6 @@
 # web-dashboard — Requirements
 
-**Status**: Approved
+**Status**: Done
 **Owner**: pm(主对话)
 **Priority**: P1(MVP 范围),后续 phase 进 P2 候选
 **Created**: 2026-05-24

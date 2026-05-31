@@ -22,6 +22,7 @@ import re
 import shutil
 import subprocess
 import tempfile
+from html.parser import HTMLParser
 from pathlib import Path
 from typing import Iterable
 
@@ -29,7 +30,7 @@ from core.schemas import BookMetadata, Chapter, ParsedBook
 
 logger = logging.getLogger(__name__)
 
-SUPPORTED_FORMATS = (".pdf", ".txt", ".docx", ".md", ".markdown")
+SUPPORTED_FORMATS = (".epub", ".pdf", ".txt", ".docx", ".md", ".markdown")
 
 DEFAULT_TEXT_ENCODINGS: tuple[str, ...] = ("utf-8", "utf-8-sig", "gbk", "gb18030", "utf-16")
 
@@ -66,6 +67,8 @@ def parse(path: Path | str) -> ParsedBook:
         raise ParserError(f"输入是目录而非文件: {path}")
 
     suffix = path.suffix.lower()
+    if suffix == ".epub":
+        return _parse_epub(path)
     if suffix == ".pdf":
         return _parse_pdf(path)
     if suffix == ".txt":
@@ -76,6 +79,179 @@ def parse(path: Path | str) -> ParsedBook:
         return _parse_md(path)
     raise UnsupportedFormatError(
         f"不支持的格式 {suffix!r}。支持: {', '.join(SUPPORTED_FORMATS)}"
+    )
+
+
+# ---------------------------------------------------------------------------
+# EPUB (stdlib only: zipfile + html.parser + xml.etree)
+# ---------------------------------------------------------------------------
+
+class _HTMLTextExtractor(HTMLParser):
+    """剥 HTML tags,提取段落纯文本。"""
+
+    _BLOCK_TAGS = {"p", "h1", "h2", "h3", "h4", "h5", "h6", "div", "br", "li", "tr"}
+    _SKIP_TAGS = {"script", "style", "head"}
+
+    def __init__(self) -> None:
+        super().__init__()
+        self._parts: list[str] = []
+        self._skip_depth: int = 0
+
+    def handle_starttag(self, tag: str, attrs: list) -> None:
+        if tag in self._SKIP_TAGS:
+            self._skip_depth += 1
+        elif tag in self._BLOCK_TAGS:
+            self._parts.append("\n")
+
+    def handle_endtag(self, tag: str) -> None:
+        if tag in self._SKIP_TAGS:
+            self._skip_depth = max(0, self._skip_depth - 1)
+
+    def handle_data(self, data: str) -> None:
+        if self._skip_depth == 0:
+            self._parts.append(data)
+
+    def get_text(self) -> str:
+        text = "".join(self._parts)
+        text = re.sub(r"\n{3,}", "\n\n", text)
+        text = re.sub(r"[ \t]{2,}", " ", text)
+        return text.strip()
+
+
+def _strip_html(html: str) -> str:
+    extractor = _HTMLTextExtractor()
+    try:
+        extractor.feed(html)
+    except Exception:
+        pass
+    return extractor.get_text()
+
+
+def _parse_epub(path: Path) -> ParsedBook:
+    import xml.etree.ElementTree as ET
+    import zipfile
+
+    with zipfile.ZipFile(str(path), "r") as zf:
+        # 1. 从 container.xml 找 OPF 路径
+        try:
+            container_xml = zf.read("META-INF/container.xml").decode("utf-8", errors="replace")
+        except KeyError:
+            raise ParserError("EPUB 缺少 META-INF/container.xml,文件可能已损坏")
+        container_root = ET.fromstring(container_xml)
+        ns_cn = {"cn": "urn:oasis:names:tc:opendocument:xmlns:container"}
+        rootfile_el = container_root.find(".//cn:rootfile", ns_cn)
+        if rootfile_el is None:
+            raise ParserError("EPUB container.xml 中找不到 rootfile 元素")
+        opf_path = rootfile_el.get("full-path", "")
+        if not opf_path:
+            raise ParserError("EPUB container.xml 中 rootfile full-path 为空")
+
+        # 2. 读 OPF 提取元数据与章节顺序
+        try:
+            opf_xml = zf.read(opf_path).decode("utf-8", errors="replace")
+        except KeyError:
+            raise ParserError(f"EPUB 缺少 OPF 文件: {opf_path}")
+        opf_root = ET.fromstring(opf_xml)
+        ns_opf = {
+            "opf": "http://www.idpf.org/2007/opf",
+            "dc": "http://purl.org/dc/elements/1.1/",
+        }
+        title_el = opf_root.find(".//dc:title", ns_opf)
+        author_el = opf_root.find(".//dc:creator", ns_opf)
+        title = (title_el.text or "").strip() if title_el is not None else path.stem
+        author = (author_el.text or "").strip() if author_el is not None else ""
+
+        # 3. 构建 manifest id → href 映射(仅 html/xhtml)
+        manifest_el = opf_root.find(".//opf:manifest", ns_opf)
+        id_to_href: dict[str, str] = {}
+        if manifest_el is not None:
+            for item in manifest_el.findall("opf:item", ns_opf):
+                item_id = item.get("id", "")
+                href = item.get("href", "")
+                media_type = item.get("media-type", "")
+                if item_id and href and ("html" in media_type or "xhtml" in media_type):
+                    id_to_href[item_id] = href
+
+        opf_dir = str(Path(opf_path).parent)
+
+        # 3b. 提取封面图片（EPUB3 cover-image property / EPUB2 meta name="cover" / id 含 cover）
+        cover_image: bytes | None = None
+        if manifest_el is not None:
+            cover_item_el = None
+            for item in manifest_el.findall("opf:item", ns_opf):
+                if "cover-image" in item.get("properties", ""):
+                    cover_item_el = item
+                    break
+            if cover_item_el is None:
+                metadata_el = opf_root.find(".//opf:metadata", ns_opf)
+                if metadata_el is not None:
+                    for meta in metadata_el.findall("opf:meta", ns_opf):
+                        if meta.get("name") == "cover":
+                            cid = meta.get("content", "")
+                            for item in manifest_el.findall("opf:item", ns_opf):
+                                if item.get("id") == cid and item.get("media-type", "").startswith("image/"):
+                                    cover_item_el = item
+                                    break
+                            break
+            if cover_item_el is None:
+                for item in manifest_el.findall("opf:item", ns_opf):
+                    if "cover" in item.get("id", "").lower() and item.get("media-type", "").startswith("image/"):
+                        cover_item_el = item
+                        break
+            if cover_item_el is not None:
+                ch = cover_item_el.get("href", "")
+                for cand in ([f"{opf_dir}/{ch}"] if opf_dir not in (".", "") else []) + [ch]:
+                    try:
+                        cover_image = zf.read(cand)
+                        break
+                    except KeyError:
+                        continue
+        chapters: list[Chapter] = []
+        spine_el = opf_root.find(".//opf:spine", ns_opf)
+        if spine_el is not None:
+            for itemref in spine_el.findall("opf:itemref", ns_opf):
+                idref = itemref.get("idref", "")
+                if idref not in id_to_href:
+                    continue
+                href = id_to_href[idref]
+                candidates = [
+                    f"{opf_dir}/{href}" if opf_dir not in (".", "") else href,
+                    href,
+                ]
+                html_bytes: bytes | None = None
+                for candidate in candidates:
+                    try:
+                        html_bytes = zf.read(candidate)
+                        break
+                    except KeyError:
+                        continue
+                if html_bytes is None:
+                    continue
+                text = _strip_html(html_bytes.decode("utf-8", errors="replace"))
+                if not text:
+                    continue
+                idx = len(chapters) + 1
+                chapters.append(Chapter(
+                    index=idx,
+                    title=f"第{idx}章",
+                    content=text,
+                    word_count=_count_words(text),
+                ))
+
+    if not chapters:
+        raise ParserError("EPUB 无法提取任何文本内容,文件可能已加密或格式不标准")
+
+    raw_text = "\n\n".join(ch.content for ch in chapters)
+    return ParsedBook(
+        metadata=BookMetadata(
+            title=title or path.stem,
+            author=author,
+            word_count=sum(ch.word_count for ch in chapters),
+            source_format="epub",
+            cover_image=cover_image,
+        ),
+        chapters=chapters,
+        raw_text=raw_text,
     )
 
 

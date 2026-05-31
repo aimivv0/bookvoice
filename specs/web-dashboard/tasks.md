@@ -1,7 +1,7 @@
 # web-dashboard — Tasks
 
-**Status**: Approved
-**Based on**: design.md @ 2026-05-24 (Approved) + requirements.md @ 2026-05-24 (Approved)
+**Status**: Done
+**Based on**: design.md @ 2026-05-24 (Done) + requirements.md @ 2026-05-24 (Done)
 **Created**: 2026-05-24
 **Author**: Developer
 
@@ -38,7 +38,7 @@ T1 ──► T2 ──► T3 ──► T4 ──► T5 ──► T6 ──► T7
 
 ### A. 基础设施
 
-- [ ] **T1**: 装 gradio + requirements.txt + 跑通 hello world
+- [x] **T1**: 装 gradio + requirements.txt + 跑通 hello world
   - **改哪些文件**:
     - `requirements.txt`:加一行 `gradio>=5,<6`
   - **做什么**:
@@ -53,7 +53,7 @@ T1 ──► T2 ──► T3 ──► T4 ──► T5 ──► T6 ──► T7
   - **角色**: developer
   - **Commit 建议**: `chore(web): 加 gradio>=5,<6 依赖`
 
-- [ ] **T2**: 扩 `TTSProviderConfig` 加 `available_voices` 字段
+- [x] **T2**: 扩 `TTSProviderConfig` 加 `available_voices` 字段
   - **改哪些文件**:
     - `core/tts_providers/__init__.py`:
       - `TTSProviderConfig` 加 `available_voices: tuple[str, ...] = ()` 字段(放最后,有默认值,P2-TTS-1 旧测零回归)
@@ -78,7 +78,7 @@ T1 ──► T2 ──► T3 ──► T4 ──► T5 ──► T6 ──► T7
 
 ### B. core/pipeline.py 抽象层(核心)
 
-- [ ] **T3**: 写 `core/pipeline.py` — dataclass + generator
+- [x] **T3**: 写 `core/pipeline.py` — dataclass + generator
   - **改哪些文件**:
     - `core/pipeline.py`(新增,~150 行含 docstring)
   - **做什么**:
@@ -107,7 +107,7 @@ T1 ──► T2 ──► T3 ──► T4 ──► T5 ──► T6 ──► T7
   - **角色**: developer
   - **Commit 建议**: `feat(core): 加 pipeline.run generator(五层调用的唯一发起点)`
 
-- [ ] **T4**: 重构 `cli.py` 为 thin shell + 修复 P1 12 测试 patch 点
+- [x] **T4**: 重构 `cli.py` 为 thin shell + 修复 P1 12 测试 patch 点
   - **改哪些文件**:
     - `cli.py`:重写 main() 主体(净减 ~30 行,保留 click 选项 + console 输出格式)
     - `tests/test_cli.py`:patch 路径从 `core.parser.parse` / `core.analyzer.analyze` / `core.style_router.route` / `core.script_gen.generate` / `core.tts_engine.synthesize` 改为统一 `core.pipeline.run`,但**断言不动**
@@ -150,7 +150,7 @@ T1 ──► T2 ──► T3 ──► T4 ──► T5 ──► T6 ──► T7
 
 ### C. Web UI(分阶段)
 
-- [ ] **T5**: `web.py` 骨架 — Blocks 布局 + click 启动参数(尚不接 pipeline)
+- [x] **T5**: `web.py` 骨架 — Blocks 布局 + click 启动参数(尚不接 pipeline)
   - **改哪些文件**:
     - `web.py`(新增,~120 行的骨架,T6/T7 内填充)
   - **做什么**:
@@ -179,7 +179,7 @@ T1 ──► T2 ──► T3 ──► T4 ──► T5 ──► T6 ──► T7
   - **角色**: developer
   - **Commit 建议**: `feat(web): web.py 骨架 — Blocks 布局 + click 启动`
 
-- [ ] **T6**: 接 `pipeline.run` — submit_btn handler 跑五层 + 渲染结果(尚不接 progress)
+- [x] **T6**: 接 `pipeline.run` — submit_btn handler 跑五层 + 渲染结果(尚不接 progress)
   - **改哪些文件**:
     - `web.py`:加 `generate(...)` handler 函数 + `submit_btn.click(generate, inputs=..., outputs=...)` 绑定
   - **做什么**:
@@ -205,7 +205,7 @@ T1 ──► T2 ──► T3 ──► T4 ──► T5 ──► T6 ──► T7
   - **角色**: developer
   - **Commit 建议**: `feat(web): 接 pipeline.run + 上传 / 配置 / 结果渲染`
 
-- [ ] **T7**: TTS provider/voice 联动 + 留空 fallback 校验
+- [x] **T7**: TTS provider/voice 联动 + 留空 fallback 校验
   - **改哪些文件**:
     - `web.py`:加 `_refresh_voices(provider_name) -> gr.Dropdown` 函数 + `tts_provider.change(_refresh_voices, inputs=tts_provider, outputs=tts_voice)` 绑定 + EARS 10 的 SiliconFlow key 缺失校验
   - **做什么**:
@@ -225,7 +225,7 @@ T1 ──► T2 ──► T3 ──► T4 ──► T5 ──► T6 ──► T7
   - **角色**: developer
   - **Commit 建议**: `feat(web): TTS provider/voice 联动 + cosyvoice 无 key 校验`
 
-- [ ] **T8**: `gr.Progress` 集成 — generator yield → progress.update
+- [x] **T8**: `gr.Progress` 集成 — generator yield → progress.update
   - **改哪些文件**:
     - `web.py`:`generate(...)` 加 `progress: gr.Progress = gr.Progress()` 参数 + 在 for 循环内调 `progress(frac, desc=...)`
   - **做什么**:
@@ -258,7 +258,7 @@ T1 ──► T2 ──► T3 ──► T4 ──► T5 ──► T6 ──► T7
   - **角色**: developer
   - **Commit 建议**: `feat(web): gr.Progress 串接 pipeline.run generator`
 
-- [ ] **T9**: 错误处理 — except 链 + 友好提示(无 stacktrace)
+- [x] **T9**: 错误处理 — except 链 + 友好提示(无 stacktrace)
   - **改哪些文件**:
     - `web.py`:`generate(...)` 加 try/except 包装 for 循环
   - **做什么**:
@@ -294,7 +294,7 @@ T1 ──► T2 ──► T3 ──► T4 ──► T5 ──► T6 ──► T7
   - **角色**: developer
   - **Commit 建议**: `feat(web): 错误处理友好提示(无 stacktrace)`
 
-- [ ] **T10**: `--no-tts` 复选框 + TTS 失败旁路 `.script.json` 下载
+- [x] **T10**: `--no-tts` 复选框 + TTS 失败旁路 `.script.json` 下载
   - **改哪些文件**:
     - `web.py`:补 `no_tts` 分支返回值 + TTS 失败 except 内推导 fallback path
   - **做什么**:
@@ -323,7 +323,7 @@ T1 ──► T2 ──► T3 ──► T4 ──► T5 ──► T6 ──► T7
 
 ### D. 测试
 
-- [ ] **T11**: `tests/test_pipeline.py` — mock 五层验 generator
+- [x] **T11**: `tests/test_pipeline.py` — mock 五层验 generator
   - **改哪些文件**:
     - `tests/test_pipeline.py`(新增,~150 行)
   - **做什么**:
@@ -344,7 +344,7 @@ T1 ──► T2 ──► T3 ──► T4 ──► T5 ──► T6 ──► T7
   - **角色**: developer (+ tester 复审)
   - **Commit 建议**: `test(pipeline): 加 8 个 generator + 错误透传测试`
 
-- [ ] **T12**: `tests/test_web.py` 完整化 — 补全到 13 个测试
+- [x] **T12**: `tests/test_web.py` 完整化 — 补全到 13 个测试
   - **改哪些文件**:
     - `tests/test_web.py`(扩展 T6/T7/T8/T9/T10 已加的 ~11 测试,补到 13)
   - **做什么**:
@@ -365,7 +365,7 @@ T1 ──► T2 ──► T3 ──► T4 ──► T5 ──► T6 ──► T7
 
 ### E. 收尾
 
-- [ ] **T13**: README.md 加 "Web UI 用法" 段
+- [x] **T13**: README.md 加 "Web UI 用法" 段
   - **改哪些文件**:
     - `README.md`:在 CLI 用法之后,新增 "## Web UI" 小节
   - **做什么**:
@@ -395,7 +395,7 @@ T1 ──► T2 ──► T3 ──► T4 ──► T5 ──► T6 ──► T7
   - **角色**: developer
   - **Commit 建议**: `docs(readme): 加 Web UI 用法段`
 
-- [ ] **T14**: 更新 `memory-bank/activeContext.md` + `progress.md`
+- [x] **T14**: 更新 `memory-bank/activeContext.md` + `progress.md`
   - **改哪些文件**:
     - `memory-bank/activeContext.md`
     - `memory-bank/progress.md`
@@ -417,7 +417,7 @@ T1 ──► T2 ──► T3 ──► T4 ──► T5 ──► T6 ──► T7
   - **角色**: 主对话
   - **Commit 建议**: `docs(memory): 更新 web-dashboard 完成状态`
 
-- [ ] **T15**: spec 三文件 Status 改为 Done
+- [x] **T15**: spec 三文件 Status 改为 Done
   - **改哪些文件**:
     - `specs/web-dashboard/requirements.md` 顶部 `Status: Approved` → `Status: Done`
     - `specs/web-dashboard/design.md` 顶部 `Status: Approved` → `Status: Done`
@@ -438,15 +438,15 @@ T1 ──► T2 ──► T3 ──► T4 ──► T5 ──► T6 ──► T7
 
 ## 当前进度
 
-**完成**: 无
+**完成**: T1-T15
 **进行中**: 无
-**阻塞**: 无(等开始 T1)
+**阻塞**: 无
 
 **关键里程碑**:
-- T4 完成 → P1 cli 测试 12/12 仍绿,确认 pipeline 抽象 0 回归
-- T10 完成 → Web UI 端到端可用,所有 EARS 1-22 在 mock 测试覆盖下满足
-- T12 完成 → 测试套总数 ~220+,无回归
-- T15 完成 → web-dashboard feature 闭环
+- ✅ T4 完成 → CLI 改为消费 `pipeline.run`,对外调用方式不变
+- ✅ T10 完成 → Web UI 端到端可用,`--no-tts` 与 TTS fallback 路径都已落地
+- ✅ T12 完成 → 测试套总数提升到 238(+1 live deselected),无回归
+- ✅ T15 完成 → `web-dashboard` feature 与文档状态全部闭环
 
 ---
 

@@ -2,7 +2,7 @@
 
 > 实际完成什么、还剩什么、已知问题。**真实状态优先于乐观状态** —— "已完成"必须真的能跑通。
 
-**最后更新**: 2026-05-24
+**最后更新**: 2026-05-25
 
 ---
 
@@ -11,23 +11,110 @@
 | 阶段 | 状态 | 备注 |
 |---|---|---|
 | **P0-5** 接入 aitk 框架 | ✅ 完成 |  |
-| **P1** MVP 开发 | ✅ **完成** | 五层 Pipeline + CLI 端到端跑通,150/150 测试通过 |
-| **P2-TTS-1** tts-multi-provider | ✅ **代码闭环** | 198 测试 + 1 live deselected;T10 真实试听等用户拿 SiliconFlow key |
-| **P2** 完整版(其他) | ⏳ | TTS 配置 UI 控制台 + Prompt 字数 + EPUB + 长书 MapReduce |
+| **P1** MVP 开发 | ✅ **完成** | 五层 Pipeline + CLI 端到端跑通，212 测试通过 |
+| **P2-TTS-1** tts-multi-provider | ✅ **完成** | CosyVoice 已移除，Edge-TTS 为唯一内置 TTS |
+| **P2-UI-1/2** web-dashboard | ✅ **完成（已升级）** | Gradio → FastAPI + 自定义 HTML/CSS/JS |
+| **P2-CORE-1** MapReduce + 引擎简化 + UI 改版 | ✅ **完成** |  |
+| **P2-UI-3** UI 控制面板全面升级 | ✅ **完成** | 元数据预览 + 笔记 + 播客 + 历史 + 模型检测等 11 项 |
+| **P2** 完整版（其他） | ⏳ | 配置持久化 + Prompt 字数 + 并发 Map |
 | **P3** 增强部署 | ⏳ | Docker + SRT 字幕 + 优化 |
 
 ## 已完成 ✅
 
-### web-dashboard PRD 完成(2026-05-24)— Phase 1 MVP requirements 起草
+### P2-UI-3 — UI 控制面板全面升级（2026-05-25）🎉
 
-- ✅ `specs/web-dashboard/requirements.md`(Status=Draft):
-  - 3 个用户故事(非技术用户 / Provider 横向对比 / 进阶 LLM 调参)
-  - **22 条 EARS** 分 7 组(A 启动 / B 上传 / C 配置面板 / D 运行进度 / E 结果 / F 错误 / G CLI 共存)
-  - **Phase 拆分**:Phase 1 单次工作流 / Phase 2 偏好持久化 / Phase 3 历史 + 仪表盘 + 队列
-  - 11 条边界(明确不做偏好持久化 / 历史 / 多任务 / 云端 / 改 CLI 等)
-  - 7 个开放问题留给 architect(Gradio progress 集成 / 是否抽 `core/pipeline.py` / API key 注入方式 / TTS voice 候选 / 等)
-  - 交付物清单(Phase 1):`web.py` + 可能的 `core/pipeline.py` + `requirements.txt` 加 gradio + tests + ADR
-- ⏸️ **下一步**:`architect` 出 `design.md`(等用户确认 PRD 后)
+- ✅ **元数据预览**：`/api/parse-preview` 端点，上传即显示书名/作者/字数/章节数/格式/出版日期
+  - `BookMetadata` 新增 `pub_date` / `publisher` / `author_nationality` 字段
+- ✅ **读书笔记输出**（`output_type` 选择器：audio | notes | both | podcast）
+  - 新建 `core/notes_gen.py`：`generate_notes()` → Markdown 字符串
+  - 新建 `prompts/notes.txt`：结构化笔记（核心问题→全书地图→核心论点→概念→叙事→金句→批判→行动）
+- ✅ **播客对话模式**（`output_type=podcast`）
+  - 新建 `prompts/podcast.txt`：双主播脚本（小南=host_a / 小东=host_b）
+  - `ScriptSection.speaker` 新字段；`synthesize()` 新增 `voice_map` 参数
+  - `script_gen.generate_podcast()` 新函数
+- ✅ **保存路径管理**：`/api/save-path` GET/POST + `/api/folder-dialog` POST（PowerShell/tkinter）
+- ✅ **主题升级**（6 个主题）：新增 `aurora` 极光主题；所有主题加 `--bg-pattern` CSS 变量
+- ✅ **处理耗时显示**：进度卡片实时计时器 + 完成后显示"耗时 X 分 X 秒"
+- ✅ **上传历史记录**：`output/.history.json`（最多 100 条）；`/api/history` GET/DELETE；可折叠历史面板
+- ✅ **TTS 音色扩展**：Edge-TTS 从 5 扩展到 28 个音色；`/api/tts-voices` 端点；播客双主播分别选音色
+- ✅ **模型自动检测**：`/api/fetch-models` POST；UI「获取模型」按钮 → 下拉框替代文本输入
+- ✅ **暂停/停止任务**：`PipelineRequest.cancel_event`（threading.Event）；`/api/job/{id}/cancel` POST
+- ✅ **工具提示 + ENV 预设**：悬浮 tooltip；`/api/env-status` 检查 .env 变量；绿色 ENV ✓ 标记
+- ✅ **测试**：212 通过，0 失败（test_pipeline +1 修改，test_tts_providers_voices +1 修改）
+
+**已验证**：212 测试全过。
+**未验证**：真实书籍全流程；播客双声道效果；「仅笔记」模式笔记质量。
+
+### P2-CORE-1 — MapReduce + 引擎简化 + UI 大改版（2026-05-24）🎉
+
+- ✅ **MapReduce 分析器**：`core/analyzer.py` 完整重构
+  - 短书（≤ 50k 字）：单次调用（原路径不变）
+  - 长书：`_chunk_book` 贪婪打包章节（≤ 8000 字/块，≤ 30 块）→ `_map_chunks` 逐块 LLM → `_reduce` 汇总
+  - 新 prompt：`prompts/analyzer_map.txt`
+- ✅ **TTS 简化**：删除 CosyVoice，`DEFAULT_PROVIDER = "edge"`，`tts_engine.py` 无 fallback 逻辑
+- ✅ **UI 大改版**：Gradio 完全替换为 FastAPI + 纯 HTML/CSS/JS
+  - `web.py`：FastAPI app，SSE 实时进度流，JobState 内存管理
+  - `static/index.html`：拖拽上传、流水线进度、音频播放器
+  - `static/style.css`：深色主题（accent: #7c3aed），响应式
+  - `static/app.js`：EventSource SSE，无框架依赖
+- ✅ **依赖**：`requirements.txt` 替换 gradio → fastapi/uvicorn/multipart/aiofiles
+- ✅ **测试**：212 通过，0 失败（删 cosyvoice 测试，重写 analyzer/engine/web 测试）
+
+**已验证**：212 测试全过；FastAPI TestClient 验证 HTML/CSS/JS/API 均正常返回。
+**未验证**：真实书籍全流程（需填入真实 LLM API key 运行）；MapReduce 在大书上的实际效果。
+
+## 已完成 ✅
+
+### Web UI 全面改版(2026-05-24)— P2-UI-2 🎉
+
+- ✅ **load_dotenv 修复**:`cli.py` + `web.py` 改用 `override=True`,系统环境空值不再遮蔽 `.env` 里的真实 key
+- ✅ **DeepSeek API 直连验证**:CLI 端到端 99s，DeepSeek + Edge-TTS → 2.5MB MP3 正常输出
+- ✅ **LLM 模式重构**:`gr.Radio` 两档 — DeepSeek（预置）/ 自定义中转站（base_url + model + key）
+- ✅ **时长去限制**:去掉 15-60 硬限制，新增"自动适配内容"模式（按 `word_count // 3000` 估算，clamp 5-90 min）
+- ✅ **M4A 章节导出**:pydub 拼接时追踪段落毫秒时间戳 → `ffmetadata` → `ffmpeg -codec:a aac` → M4A，VLC/Finder 可跳读
+- ✅ **EPUB 解析**:纯 stdlib（zipfile + html.parser + xml.etree），无新依赖，规避 ebooklib AGPL
+- ✅ **`core/pipeline.py`**:PipelineRequest 新增 `llm_base_url` / `llm_model` / `output_format`，`duration_min` 改 `int | None`
+- ✅ **`core/tts_engine.py`**:新增 `_build_ffmetadata` / `_export_m4a_with_chapters`，`synthesize()` 新增 `output_format` 参数
+- ✅ **`core/parser.py`**:新增 `_HTMLTextExtractor` + `_strip_html` + `_parse_epub()`，EPUB 加入 `SUPPORTED_FORMATS`
+- ✅ **UI 标签**:`gr.Audio(label="生成音频")` 消除"试听"歧义
+- ✅ **测试零回归**:238 通过 + 1 deselected（更新 test_web.py 适配新签名）
+
+**已验证**: DeepSeek 直连 CLI 99s 出 2.5MB MP3；`pytest` 238/238 通过。
+**未验证**: CosyVoice 真实调用（T10）；M4A 章节在播放器中实际跳读体验。
+
+---
+
+### web-dashboard 完成(2026-05-24)— P2-UI-1 Gradio Web Dashboard 🎉
+
+- ✅ **spec + ADR**:
+  - `specs/web-dashboard/{requirements,design,tasks}.md` 已全部完成并标记 `Done`
+  - `decisions/0008-gradio-web-ui.md` 落地 Gradio + shared pipeline 方案
+- ✅ **共享 pipeline 抽象**:
+  - 新增 `core/pipeline.py`:`PipelineRequest` / `PipelineEvent` / `PipelineResult` + `run(request)` generator
+  - CLI 与 Web 共用五层顺序,`--no-tts` 与 TTS 失败 `.script.json` fallback 在这里统一处理
+- ✅ **Web UI 入口**:
+  - 新增 `web.py`,`python web.py` 启动 Gradio Dashboard
+  - `web.py --help` 支持 `--host` / `--port` / `--no-browser`
+  - 上传 `.pdf/.txt/.md/.markdown/.docx` + 100MB 限制
+  - TTS provider / voice 联动,LLM/TTS key 临时注入,留空回退 `.env`
+  - `gr.Progress` 展示 `[1/5]` 到 `[5/5]` 五层进度
+  - `no_tts` 只产 JSON;TTS 失败仍提供 `.script.json` 下载
+- ✅ **TTS voice 列表化**:
+  - `core/tts_providers/__init__.py` 新增 `available_voices`
+  - Edge 5 个中文 voice;CosyVoice 8 个预置 voice
+- ✅ **CLI 零行为回归**:
+  - `cli.py` 改为消费 `pipeline.run`,现有调用方式不变
+- ✅ **测试**:新增 **40** 个测试,总数提升到 **238 通过 + 1 deselected**
+  - `tests/test_tts_providers_voices.py` 5
+  - `tests/test_pipeline.py` 8
+  - `tests/test_web.py` 27
+
+**已验证**:
+- `.\.venv\Scripts\python.exe -m pytest` → `238 passed, 1 deselected`
+- `.\.venv\Scripts\python.exe web.py --help` → `--host / --port / --no-browser` 三个参数可用
+
+**未验证**:
+- 本次未重新打开浏览器做人肉回归;若要复验 UI 手感,直接 `python web.py`
 
 ### tts-multi-provider 完成(2026-05-24)— P2-TTS-1 代码闭环 🎉
 
@@ -63,9 +150,11 @@
 - mock 测试全过(150→198 + 1 live deselected)
 - 向后兼容:`from core.tts_engine import TTSError, FFmpegNotFoundError, DEFAULT_VOICE, synthesize` 全部 OK
 - `python cli.py --help` 显示新 `--tts-provider` 选项
+- 用固定脚本 `output/cli_test.json` 成功生成 `output/edge_smoke_from_script.mp3`(3.35 MB,877.91s),说明真实 Edge-TTS 基线路径可用
 
 **未验证**:
 - **真实 cosyvoice 调用(T10 待做)**:用户尝试注册 SiliconFlow 遇邮箱问题(.xyz/Gmail 不被接受),建议改手机号/QQ/163 注册或微信扫码。拿到 key 后:`python cli.py -i tests/fixtures/demo_book.txt -o output/cosyvoice_smoke.mp3 --tts-provider cosyvoice --duration 15` + edge 版对比,听一耳朵
+- **完整 CLI 复跑稳定性**:2026-05-24 重新跑 `python cli.py -i tests/fixtures/demo_book.txt -o output/edge_smoke.mp3 --tts-provider edge --duration 15` 时,Layer 4 `Script Generator` 命中上游 `custom` LLM 中转 `Cloudflare 524`;当前更稳的对比方式是复用固定脚本 `output/cli_test.json`
 - CosyVoice 中文音色实际听感(design 风险 1)
 - MP3 帧边界 click 噪音(design 风险 2)
 - `with_streaming_response` 在 SiliconFlow 端的兼容性(design 风险 6)
@@ -315,14 +404,13 @@
 
 ### Phase 2 候选(按用户最新反馈排优先级)
 
-- **TTS 配置 UI 控制台**(用户 2026-05-24 新提出):让用户在 UI 自选 TTS provider / voice,支持免费 + 收费混合配置。形态待定(Gradio Web UI / CLI 子命令 / 偏好文件),需走 spec 流程。原"Gradio Web UI"候选并入此 feature
-- **TTS 升级 P2**(可选):接豆包 Seed-TTS 2.0 / Qwen3-TTS。本 feature 抽象层已开好扩展点,加新 provider = 新建一个 `core/tts_providers/<name>.py` + PROVIDERS 表加一行
-- **Prompt 字数控制强化**:短脚本超标 100%,长脚本 +10%(可接受)
+- **Web UI Phase 3 / 配置中心**:偏好持久化(`.bookvoice/preferences.json`) + API key 安全存储 + 默认值记忆。P2-UI-2 已把单次工作流全部做完，下一步是把"临时输入"升级成"可记忆配置"
+- **TTS 升级 P2**(可选):接豆包 Seed-TTS 2.0 / Qwen3-TTS。本 feature 抽象层已开好扩展点，加新 provider = 新建一个 `core/tts_providers/<name>.py` + PROVIDERS 表加一行
+- **Prompt 字数控制强化**:短脚本超标 100%，长脚本 +10%（可接受）
 - **真实 PDF 端到端验证**(MinerU 未跑真实大书)
-- **EPUB 解析**(自实现 EPUB → text,避开 AGPL)
 - **长书 MapReduce 完整实现**(当前 Analyzer 抽样截断)
-- **emotion → CosyVoice 情感参数映射**(CosyVoice 2 据说支持 `<|endofprompt|>` 控制情感,本 feature 显式未做)
-- **config.yaml 真正生效**:当前 cli.py 不读 yaml(P1 遗留),可能并入 UI 控制台 feature 一起做
+- **emotion → CosyVoice 情感参数映射**(CosyVoice 2 据说支持 `<|endofprompt|>` 控制情感，本 feature 显式未做)
+- **config.yaml 真正生效**:当前 cli.py 不读 yaml（P1 遗留），可能并入 UI 控制台 feature 一起做
 
 ### Phase 3(展望)
 
@@ -333,7 +421,6 @@
 
 ## 已知问题 / 待澄清
 
-- ⚠️ **EPUB 支持推迟**: ebooklib 是 AGPL-3,Phase 2 重新评估替代方案
 - ⚠️ **MinerU 首次运行需联网下载 ~1-2GB 模型**: 需在 docs 与首次运行 UI 提示
 - ⚠️ **`mineru` 包名待 P1-3 时锁定**:requirements.txt 已注释占位
 - ⚠️ **Edge-TTS GPL-3 客户端**: 见 ADR 0005,仅外部调用不传染
@@ -343,9 +430,9 @@
 
 ## 度量(当前)
 
-- BookVoice 文件数: **65**(P2-TTS-1 新增 `core/tts_providers/{__init__,base,edge,cosyvoice}.py` + 4 个 provider 测试文件 + `tests/integration/{__init__,test_tts_cosyvoice_live}.py` + spec 三文件 + ADR 0007)
-- 代码行数: **~4500**(P1 ~3700 + tts_providers ~250 + tts_engine 重写 +170 + tts 4 个测试文件 ~400)
-- 测试覆盖: **198 个测试 + 1 deselected**(P1 150 + tts_providers_config 7 + tts_providers_base 9 + edge_provider 5 + cosyvoice_provider 7 + tts_engine 重写到 25(+17) + cli +3 + integration live 1 deselected)
-- 测试用书: 1 真实 mini 假书(`tests/fixtures/demo_book.txt`,352 字)
-- **真实链路验证**: ✅ deepseek-v3.2 + Edge-TTS 端到端 4.3 分钟 MP3;CLI 真实跑通(--no-tts 模式 128.2s);**CosyVoice 真实调用待 T10**
-- 完成度估计: **P1 100%**(8/8);**P2-TTS-1 代码 100% + 真实试听 0%**(T10 等用户)
+- BookVoice 文件数: **91**(含 `web.py` / `core/pipeline.py` / `tests/test_pipeline.py` / `tests/test_web.py` / `tests/test_tts_providers_voices.py` / `decisions/0008-gradio-web-ui.md` 等 web-dashboard 交付物)
+- 代码行数: **~6000**(P1 + P2-TTS-1 + P2-UI-1 + P2-UI-2；含 Web UI / pipeline / parser EPUB / tts M4A / 新测试)
+- 测试覆盖: **238 个测试 + 1 deselected**(P2-UI-2 测试零回归；覆盖 voices 5 + pipeline 8 + web 27 等)
+- 测试用书: 1 真实 mini 假书(`tests/fixtures/demo_book.txt`，352 字)
+- **真实链路验证**: ✅ DeepSeek 直连 + Edge-TTS CLI 端到端 99s 2.5MB MP3；✅ CLI `--no-tts` 模式 128.2s；✅ 固定脚本 Edge 基线 `output/edge_smoke_from_script.mp3`；✅ Web UI 命令入口 / handler / 测试闭环；**CosyVoice 真实调用待 T10**
+- 完成度估计: **P1 100%**(8/8)；**P2-TTS-1 代码 100% + 真实试听约 50%**(Edge 基线已出，CosyVoice 等用户 key)；**P2-UI-1 100%**；**P2-UI-2 100%**

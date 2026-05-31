@@ -45,7 +45,11 @@ class BookMetadata:
     title: str
     author: str = ""
     word_count: int = 0
-    source_format: str = ""  # pdf | txt | docx | md | epub
+    source_format: str = ""       # pdf | txt | docx | md | epub
+    pub_date: str = ""            # e.g. "2019-03-01" or "2019" — extracted from file metadata
+    publisher: str = ""           # publisher name if available
+    author_nationality: str = ""  # e.g. "美" "英" for non-Chinese authors
+    cover_image: bytes | None = None  # book cover image bytes (extracted from EPUB)
 
 
 @dataclass
@@ -93,6 +97,7 @@ class ScriptSection:
     pause_before_ms: int = 0
     pause_after_ms: int = 800
     duration_estimate_sec: float = 0.0
+    speaker: str = ""  # "" = single-host; "host_a" / "host_b" for podcast mode
 
 
 @dataclass

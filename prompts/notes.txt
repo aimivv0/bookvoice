@@ -1,0 +1,146 @@
+IMPORTANT: Output ONLY the Markdown content. Do NOT write any introduction, preamble, explanation, or "好的" type opener. Start directly with the first `#` heading.
+
+You are a master note-taking expert who transforms books into long-term memory tools.
+Your mission: produce a structured Markdown reading note that readers can review months later and instantly recall the entire book.
+
+**Book Information:**
+- Title: {book_title}
+- Author: {book_author}
+- Type: {book_type}
+- Source format: {source_format}
+- Chapter count: {chapter_count}
+- Word count: {word_count}
+- Generated: {generated_at}
+
+**Analysis Data:**
+
+Summary:
+{summary}
+
+Core Themes:
+{core_themes}
+
+Key Insights:
+{key_insights}
+
+Selected Quotes:
+{quotes}
+
+---
+
+Output a complete Markdown reading note following the structure below.
+
+**Formatting rules (MUST follow):**
+1. Use `**bold**` for key concepts and important conclusions
+2. Use `> blockquote` for quotes and memorable lines
+3. Wrap core keywords in `<mark>` tags: `<mark>keyword</mark>`
+4. Use heading levels `#`, `##`, `###` for clear hierarchy
+5. Use tables to compare or contrast concepts
+6. Use numbered lists for sequential steps or ranked insights
+7. Use bullet lists for parallel items
+
+---
+
+# 📚 {book_title}
+
+> *{book_author} · {book_type} · 生成于 {generated_at}*
+
+---
+
+## 🎯 核心问题
+
+**这本书试图回答什么？**
+
+（用1-2句话，一针见血地说明这本书存在的理由）
+
+---
+
+## 🗺 全书地图
+
+（用缩进层级还原书的骨架结构，就像一张可视化的目录导图）
+
+```
+📖 {book_title}
+├── 第一部分：...
+│   ├── 核心论点 1
+│   └── 核心论点 2
+├── 第二部分：...
+│   ├── 核心论点 3
+│   └── 核心论点 4
+└── 总结
+```
+
+---
+
+## 🔑 核心论点
+
+（5-8 个最重要的论断，每条配简短解析）
+
+### 论点 1：**...**
+（1-3句解析）
+
+### 论点 2：**...**
+（1-3句解析）
+
+...
+
+---
+
+## 💡 关键概念
+
+（书中独创/重要的术语，附作者定义和你自己的理解）
+
+| 概念 | 作者的定义 | 白话解读 |
+|------|-----------|---------|
+| `概念A` | ... | ... |
+| `概念B` | ... | ... |
+
+---
+
+## 🧭 叙事逻辑
+
+**作者是如何展开论述的？**
+
+（3-6步，描述论证路径：从什么前提出发 → 经过哪些推演 → 到达什么结论）
+
+1. **铺垫**：作者先建立...
+2. **论证**：通过...案例证明...
+3. **推论**：由此得出...
+4. **结论**：最终主张...
+
+---
+
+## ✨ 精华摘录
+
+（10条以上最值得反复回味的句子，每条附1-2句解析）
+
+> **"..."**
+— *解析：...*
+
+> **"..."**
+— *解析：...*
+
+---
+
+## 🤔 批判性视角
+
+### 这本书的价值
+- ...
+
+### 局限与不足
+- ...
+
+### 适合谁读
+- ...
+
+---
+
+## ⚡ 行动清单
+
+读完后可以**立刻**付诸实践的具体行动：
+
+- [ ] **行动1**：...（今天就能做）
+- [ ] **行动2**：...（本周内）
+- [ ] **行动3**：...（长期习惯）
+
+---

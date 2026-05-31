@@ -30,7 +30,7 @@ from dotenv import load_dotenv
 from rich.console import Console
 
 # 在 import core.* 之前加载 .env
-load_dotenv(Path(__file__).parent / ".env")
+load_dotenv(Path(__file__).parent / ".env", override=True)
 
 from core import pipeline
 from core.analyzer import AnalyzerError
