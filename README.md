@@ -2,6 +2,8 @@
 
 > 不是"念书"是"拆书"—— 上传任意书籍,自动选解读风格,生成深度解读脚本,合成中文有声音频。
 
+[English Documentation](./README_EN.md)
+
 **BookVoice** 把一本书变成一段 15-60 分钟的**深度解读音频**(类似得到 APP / 樊登读书 / Blinkist 那种),而不是把书的原文用 TTS 念一遍。系统自动识别书的类型(小说 / 商业 / 工具书 / 哲学 / 历史 / 科普),自动选择对应的解读风格(Storyteller / Analyst / Teacher / Philosopher / Narrator),生成结构化脚本,最后用 CosyVoice / Edge-TTS 等 provider 合成中文音频。
 
 ---
